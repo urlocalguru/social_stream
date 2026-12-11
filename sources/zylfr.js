@@ -1,16 +1,13 @@
 (function () {
 	//////////////////////////////
-	// Zylfr — Social Stream Ninja chat adapter (DRAFT v2.4, Nov 4 2026)
+	// Zylfr — Social Stream Ninja chat adapter (v2.5, Dec 11 2026)
 	//
-	// Status: INTERIM selectors only. Verified against the Zylfr chat
-	// popout while all channels were offline (Oct 29 2026):
+	// Status: TESTED in the standalone app (Dec 11 2026) on a live channel
+	// popout; messages were captured as they were sent. Selectors were
+	// first verified against the Zylfr chat popout while all channels were
+	// offline (Oct 29 2026):
 	//   https://zylfr.online/c/<ChannelSlug>?popout=chat
-	// The popout pattern generalizes by channel slug (verified on a second
-	// channel, Sorch, with identical structure). No channel was live, so
-	// no live-arriving message was seen, and no raw HTML class names or
-	// data-* attributes were exposed by the inspection view — only the
-	// accessibility tree. Registered in the manifest (Dec 11 2026);
-	// still NOT tested against real messages in a signed-in session.
+	// Registered in the manifest (Dec 11 2026).
 	//
 	// EXACT row structure, verified Nov 4 2026 from real rows in the
 	// UrLocalGuru channel log (read-only, CDP):

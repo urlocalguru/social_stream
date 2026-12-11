@@ -1,9 +1,11 @@
 (function () {
 	//////////////////////////////
-	// Pogden — Social Stream Ninja chat adapter (DRAFT v2, Dec 9 2026)
+	// Pogden — Social Stream Ninja chat adapter (v2.1, Dec 11 2026)
 	//
-	// Status: DRAFT, NOT tested in the SSN app. Registered in the manifest
-	// (Dec 11 2026).
+	// Status: TESTED in the standalone app (Dec 11 2026) against live data.
+	// Pogden does not let a user send the same message twice in a row, so
+	// a same-text repeat could not be produced on this site. Registered
+	// in the manifest (Dec 11 2026).
 	//
 	// Selectors verified Dec 9 2026 from the site's own code
 	// (fetched directly, no auth): the SSR HTML of

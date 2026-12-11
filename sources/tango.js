@@ -1,7 +1,9 @@
 (function () {
 	//////////////////////////////
 	// 1) Site-level configuration
-	// Verified against the live tango.me DOM (Oct 14 2026).
+	// Status: TESTED in the standalone app (Dec 11 2026) on live streams;
+	// chat and gift rows were captured. Verified against the live
+	// tango.me DOM (Oct 14 2026).
 	//
 	// Row classification (ALL rows share `div[data-testid^='chat-event-']`;
 	// the TYPE is the CSS modifier on the row — testid does NOT encode type):

@@ -1,9 +1,11 @@
 (function () {
 	//////////////////////////////
-	// Xive — Social Stream Ninja chat adapter (DRAFT v1, Oct 30 2026)
+	// Xive — Social Stream Ninja chat adapter (v1.1, Dec 11 2026)
 	//
-	// Status: DRAFT, NOT tested in the SSN app. Registered in the manifest
-	// (Dec 11 2026). Verified against the LIVE channel page (read-only,
+	// Status: TESTED in the standalone app (Dec 11 2026) on a live
+	// channel page. Each sent message showed once, and two messages with
+	// the same text stayed two messages. Registered in the manifest
+	// (Dec 11 2026). Selectors verified against the LIVE channel page (read-only,
 	// signed in):
 	//   https://thexive.com/channel/ohmcgawgaming
 	//   ("Fresh Wipe — OhMcGawGaming live on Xive", 4 watching, Connected)

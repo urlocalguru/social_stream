@@ -1,9 +1,11 @@
 (function () {
 	//////////////////////////////
-	// S.V.E.R — Social Stream Ninja chat adapter (DRAFT v2, Dec 9 2026)
+	// S.V.E.R — Social Stream Ninja chat adapter (v2.1, Dec 11 2026)
 	//
-	// Status: DRAFT, NOT tested in the SSN app. Registered in the manifest
-	// (Dec 11 2026).
+	// Status: TESTED in the standalone app (Dec 11 2026) on a live channel
+	// page; messages were captured as they were sent. The live log adds
+	// one row per message and removes none, so the per-row mark is correct
+	// here. Registered in the manifest (Dec 11 2026).
 	//
 	// Selectors verified Dec 9 2026 from the site's own JS bundle
 	// (fetched directly, no auth): sver.tv/_next/static/chunks/
