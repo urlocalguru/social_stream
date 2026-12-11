@@ -1,9 +1,11 @@
 (function () {
 	//////////////////////////////
-	// Woupi — Social Stream Ninja chat adapter (DRAFT v1.3, Oct 30 2026)
+	// Woupi — Social Stream Ninja chat adapter (v1.3, Dec 11 2026)
 	//
-	// Status: DRAFT, NOT tested in the SSN app. Registered in the manifest
-	// (Dec 11 2026). Verified against the LIVE streamer dashboard
+	// Status: an earlier draft captured live chat. This version was NOT
+	// re-tested in the SSN app: woupi.buzz answered 503 (down) at test
+	// time on Dec 11 2026. Registered in the manifest (Dec 11 2026).
+	// Selectors verified against the LIVE streamer dashboard
 	// (read-only, signed in as UrLocalGuru):
 	//   https://woupi.buzz/streamer-dashboard
 	// Stream live at check time: "Exodus Fleet needs more scans to
