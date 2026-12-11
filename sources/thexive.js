@@ -36,11 +36,19 @@
 	// - Composer: input[aria-label="Chat message"],
 	//   placeholder "Send a message..."
 	// - NO avatar img for users on the channel page, and NO <time>
-	//   element in a row. So chatimg is empty here. Dedupe is the
-	//   per-row data-ssn-done mark only; a new row is a new message
-	//   even when username, badges and text repeat exactly.
-	//   (Content-key dedupe was removed Dec 11 2026 — it dropped
-	//   real repeat messages.)
+	//   element in a row. So chatimg is empty here.
+	// - Dedupe (Dec 11 2026): the chat log RE-RENDERS the whole list
+	//   on each new message. Every row is a NEW element and the old
+	//   ones are removed (measured with a MutationObserver: one batch
+	//   removed all 10 rows, then one batch added 11 new rows). So a
+	//   per-row data-ssn-done mark does nothing here — it dies with
+	//   the old element, and the whole log was sent again on every
+	//   new message. Rows carry no message ID either.
+	//   The adapter therefore diffs the ORDER of the rendered log: it
+	//   finds the longest run from the end of the previous render that
+	//   still appears in the current render, and sends only what comes
+	//   after it. Real repeat messages (same user, same text) still
+	//   arrive, and each message is sent once.
 	// - Transport: NOT verified. DOM-only (MutationObserver), same as
 	//   the Zylfr draft's primary path. Do not guess an API endpoint.
 	//////////////////////////////
@@ -62,17 +70,12 @@
 	let isExtensionOn = true;
 	let chatObserver = null;
 	let chatObserverTarget = null;
-	// History mode: while true, added nodes are SEEDED, not sent.
-	// Starts true on every attach (page load / reconnect), ends when
-	// the log has been quiet for 3s, or 20s after attach, whichever
-	// is first. This stops initial-load history from spamming SSN.
-	let historyMode = true;
-	let historyStart = Date.now();
-	let lastAddTime = Date.now();
-	// Deliberately NO content-based dedupe set. A new DOM row is a
-	// new message even if username, badges, and text repeat exactly
-	// (Woupi v1.3 lesson). The only dedupe is the per-row
-	// data-ssn-done mark, and the observer only fires on new nodes.
+	// Message keys in rendered order, from the previous render pass.
+	let prevKeys = [];
+	// While true, the next non-empty render is history: remember it,
+	// do not send it. Set on attach, and when the log goes empty.
+	let seedNext = true;
+	let renderTimer = null;
 
 	//////////////////////////////
 	// Helpers
@@ -183,38 +186,80 @@
 		if (badges.some(function(b){ return /vip/i.test(b); })){ data.membership = "vip"; }
 		if (badges.some(function(b){ return /mod/i.test(b); })){ data.membership = "mod"; }
 
-		return { data: data };
+		// No message ID exists in the row. The key identifies the
+		// message CONTENT only; repeats are told apart by their
+		// position in the rendered log (see findAnchor / processRender).
+		const uid = (nameEl.getAttribute("data-chat-user") || "").trim();
+		const key = uid + "|" + username + "|" + badges.join(",") + "|" + message + "|" + contentimg;
+		return { data: data, key: key };
 	}
 
-	function processRow(row, shouldPush){
-		if (shouldPush === undefined){ shouldPush = true; }
-		if (!row || !row.matches){ return false; }
-		try { if (!row.matches(CONFIG.ROW_SELECTOR)){ return false; } } catch(e){ return false; }
-		if (row.dataset && row.dataset.ssnDone){ return false; }
-		if (row.dataset){ row.dataset.ssnDone = "1"; }
-		const parsed = parseRow(row);
-		if (!parsed){ return false; }
-		if (shouldPush){ pushMessage(parsed.data); }
-		return true;
+	// Read every message row now on the page, in rendered order.
+	// A row that does not parse yet (for example, its text is not
+	// filled in yet) is left out, so a later pass can pick it up
+	// instead of losing it.
+	function collectRows(){
+		const target = chatObserverTarget || findContainer();
+		const out = [];
+		if (!target){ return out; }
+		try {
+			target.querySelectorAll(CONFIG.ROW_SELECTOR).forEach(function(row){
+				let parsed = null;
+				try { parsed = parseRow(row); } catch(e){}
+				if (parsed){ out.push(parsed); }
+			});
+		} catch(e){}
+		return out;
 	}
 
-	// Parse the node itself first; only if it does NOT parse do we try
-	// its direct children. Parsing both lets a wrapper and its children
-	// each push a copy of the same message.
-	function processCandidate(node, shouldPush){
-		if (!(node instanceof HTMLElement)){ return; }
-		if (processRow(node, shouldPush)){ return; }
-		if (node.querySelectorAll){
-			try {
-				node.querySelectorAll(CONFIG.ROW_SELECTOR).forEach(function(child){
-					processRow(child, shouldPush);
-				});
-			} catch(e){}
+	// The log re-renders as a whole, so a row element cannot identify a
+	// message. Instead, find the longest run of messages from the END
+	// of the previous render that still appears, in the same order, in
+	// the current render. Everything after that run is new. Ties go to
+	// the earliest position, so a repeated message cannot hide a real
+	// new one.
+	function findAnchor(prev, cur){
+		const maxL = Math.min(prev.length, cur.length);
+		for (let L = maxL; L > 0; L--){
+			const needle = prev.slice(prev.length - L);
+			for (let p = 0; p + L <= cur.length; p++){
+				let ok = true;
+				for (let i = 0; i < L; i++){
+					if (needle[i] !== cur[p + i]){ ok = false; break; }
+				}
+				if (ok){ return { p: p, L: L }; }
+			}
 		}
+		return { p: 0, L: 0 };
 	}
 
-	function seedCandidate(node){
-		processCandidate(node, false);
+	function processRender(){
+		const rows = collectRows();
+		const cur = rows.map(function(r){ return r.key; });
+		if (!cur.length){
+			prevKeys = [];
+			seedNext = true;
+			return;
+		}
+		if (seedNext || !prevKeys.length){
+			prevKeys = cur;
+			seedNext = false;
+			return;
+		}
+		const anchor = findAnchor(prevKeys, cur);
+		if (!anchor.L){
+			// Nothing in common with the last render: the log was
+			// replaced (channel change, reload). Treat it as history.
+			prevKeys = cur;
+			return;
+		}
+		const start = anchor.p + anchor.L;
+		if (isExtensionOn){
+			for (let i = start; i < cur.length; i++){
+				pushMessage(rows[i].data);
+			}
+		}
+		prevKeys = cur;
 	}
 
 	//////////////////////////////
@@ -283,27 +328,18 @@
 		return null;
 	}
 
-	function onMutations(mutations){
-		if (!isExtensionOn){ return; }
-		mutations.forEach(function(m){
-			try {
-				if (m.type === "childList" && m.removedNodes.length > 0 &&
-					chatObserverTarget && chatObserverTarget.childNodes.length === 0){
-					historyMode = true;
-					historyStart = Date.now();
-					lastAddTime = Date.now();
-				}
-			} catch(e){}
-			m.addedNodes.forEach(function(node){
-				if (!(node instanceof HTMLElement)){ return; }
-				lastAddTime = Date.now();
-				if (historyMode){
-					seedCandidate(node);
-				} else {
-					processCandidate(node, true);
-				}
-			});
-		});
+	// One render can arrive as several mutation batches (clear, then
+	// add). Let them settle, then compare the whole log once.
+	function scheduleRender(){
+		if (renderTimer){ return; }
+		renderTimer = setTimeout(function(){
+			renderTimer = null;
+			try { processRender(); } catch(e){}
+		}, 50);
+	}
+
+	function onMutations(){
+		scheduleRender();
 	}
 
 	function attachObserver(){
@@ -315,21 +351,16 @@
 		chatObserver = new MO(onMutations);
 		chatObserver.observe(target, { childList: true, subtree: true });
 		chatObserverTarget = target;
-		historyMode = true;
-		historyStart = Date.now();
-		lastAddTime = Date.now();
 
-		try { Array.from(target.childNodes).forEach(seedCandidate); } catch(e){}
+		// What is already rendered is history, not new chat.
+		prevKeys = [];
+		seedNext = true;
+		try { processRender(); } catch(e){}
 	}
 
 	setInterval(function(){
 		try {
 			if (!chatObserverTarget || !chatObserverTarget.isConnected){ attachObserver(); }
-			if (historyMode && (Date.now() - lastAddTime >= 3000 ||
-				Date.now() - historyStart >= 20000)){
-				historyMode = false;
-				console.log("social stream (xive): history settled, live mode on");
-			}
 		} catch(e){}
 	}, 1000);
 
