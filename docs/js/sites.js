@@ -1625,6 +1625,79 @@ document.addEventListener('DOMContentLoaded', function() {
 			`
 		},
 		{
+			name: 'Tango Live',
+			icon: 'tango.png',
+			description: 'Live streaming platform.',
+			type: 'standard',
+			instructions: `
+				<ul>
+					<li>URL: https://tango.me/* and https://www.tango.me/*</li>
+					<li>Open a live stream; no popout needed</li>
+					<li>Viewer counts need viewer-count capture or hype mode</li>
+				</ul>
+			`
+		},
+		{
+			name: 'Zylfr',
+			icon: 'zylfr.png',
+			description: 'Live streaming platform.',
+			type: 'popout',
+			instructions: `
+				<ul>
+					<li>URL: https://zylfr.online/c/CHANNEL?popout=chat</li>
+					<li>Use the chat popout</li>
+				</ul>
+			`
+		},
+		{
+			name: 'Xive',
+			icon: 'thexive.png',
+			description: 'Live streaming platform.',
+			type: 'standard',
+			instructions: `
+				<ul>
+					<li>URL: https://thexive.com/channel/CHANNEL</li>
+					<li>Keep the channel page open</li>
+				</ul>
+			`
+		},
+		{
+			name: 'Woupi',
+			icon: 'woupi.png',
+			description: 'Live streaming platform.',
+			type: 'standard',
+			instructions: `
+				<ul>
+					<li>URL: https://woupi.buzz/streamer-dashboard or a channel page</li>
+					<li>No popout needed</li>
+				</ul>
+			`
+		},
+		{
+			name: 'S.V.E.R',
+			icon: 'sver.png',
+			description: 'Live streaming platform.',
+			type: 'standard',
+			instructions: `
+				<ul>
+					<li>URL: https://sver.tv/CHANNEL/chat</li>
+					<li>Use the chat page</li>
+				</ul>
+			`
+		},
+		{
+			name: 'Pogden',
+			icon: 'pogden.png',
+			description: 'Live streaming platform.',
+			type: 'popout',
+			instructions: `
+				<ul>
+					<li>URL: https://www.pogden.com/en/popout/chat/CHANNEL</li>
+					<li>Use the chat popout</li>
+				</ul>
+			`
+		},
+		{
 			name: 'RokFin',
 			icon: 'rokfin.png',
 			description: 'Creator-focused content platform.',

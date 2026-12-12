@@ -121,6 +121,12 @@
                                     <li><a href="#meetme-dom">MeetMe</a></li>
                                     <li><a href="#velora">Velora</a></li>
                                     <li><a href="#parti">Parti</a></li>
+                                    <li><a href="#tango">Tango Live</a></li>
+                                    <li><a href="#zylfr">Zylfr</a></li>
+                                    <li><a href="#xive">Xive</a></li>
+                                    <li><a href="#woupi">Woupi</a></li>
+                                    <li><a href="#sver">S.V.E.R</a></li>
+                                    <li><a href="#pogden">Pogden</a></li>
                                     <li><a href="#razo">Razo</a></li>
                                     <li><a href="#chzzk">CHZZK</a></li>
                                     <li><a href="#rumble-dom">Rumble DOM</a></li>
@@ -2188,6 +2194,73 @@
                         </tbody>
                     </table>
                 </div>
+                </article>
+
+                <article class="platform-card" id="tango">
+                    <h3>Tango Live - Chat Capture</h3>
+                    <p class="source-note">Implementation: <code>sources/tango.js</code></p>
+                    <ul class="requirements">
+                        <li>Open a live stream at <code>https://tango.me/stream/USERNAME</code> or <code>https://www.tango.me/stream/USERNAME</code>. Chat rows are read from the DOM, and a redundant long-poll of <code>stream-pullevents.tango.me</code> covers rows that the DOM path misses. Both paths dedupe on the event ID.</li>
+                        <li>Chat uses <code>type: &quot;tango&quot;</code>. Join rows (&quot;X started watching&quot;) and system rows such as battle results are skipped. VIP rows carry <code>membership: &quot;vip&quot;</code>.</li>
+                        <li>Gift rows emit <code>event: &quot;gift&quot;</code> with the coin amount in <code>hasDonation</code>. This source does not supply a USD <code>donoValue</code>.</li>
+                        <li>Viewer counts come from the API poll as <code>viewer_update</code> with an integer <code>meta</code>, and only when viewer-count capture or hype mode is enabled. The shared <em>Hide viewer counts from these sources</em> setting also applies.</li>
+                        <li>Rows already in the log when capture attaches are skipped, so a reload does not replay history.</li>
+                    </ul>
+                </article>
+
+                <article class="platform-card" id="zylfr">
+                    <h3>Zylfr - Chat Popout Capture</h3>
+                    <p class="source-note">Implementation: <code>sources/zylfr.js</code></p>
+                    <ul class="requirements">
+                        <li>Open <code>https://zylfr.online/c/CHANNEL?popout=chat</code>.</li>
+                        <li>Chat uses <code>type: &quot;zylfr&quot;</code>. Platform level, channel level and role become <code>chatbadges</code> labels. The name color is read from the row's <code>--c</code> value.</li>
+                        <li>Message text comes from the row body. The row's profile avatar is sent as <code>chatimg</code>, and inline images are sent as <code>contentimg</code>.</li>
+                        <li>Loaded history is seeded, not sent. &quot;Welcome to the chat&quot; and &quot;Chat was cleared&quot; lines are skipped. DOM capture only; no API or WebSocket path.</li>
+                    </ul>
+                </article>
+
+                <article class="platform-card" id="xive">
+                    <h3>Xive - Channel Page Chat Capture</h3>
+                    <p class="source-note">Implementation: <code>sources/thexive.js</code></p>
+                    <ul class="requirements">
+                        <li>Open <code>https://thexive.com/channel/CHANNEL</code> and keep the channel page open.</li>
+                        <li>Chat uses <code>type: &quot;xive&quot;</code>. Badge labels become <code>chatbadges</code>, and GIF attachments are sent as <code>contentimg</code>. Event rows such as &quot;was 1st to the stream&quot; are skipped.</li>
+                        <li>The channel page has no user avatar, so <code>chatimg</code> is empty. DOM capture only; the popout was not verified.</li>
+                        <li>Xive re-renders the whole log on each new message, so dedupe compares the ordered render instead of DOM nodes. Two identical messages from the same user are both sent.</li>
+                    </ul>
+                </article>
+
+                <article class="platform-card" id="woupi">
+                    <h3>Woupi - Dashboard and Channel Chat Capture</h3>
+                    <p class="source-note">Implementation: <code>sources/woupi.js</code></p>
+                    <ul class="requirements">
+                        <li>Open <code>https://woupi.buzz/streamer-dashboard</code> or a channel page. Both chat containers are supported.</li>
+                        <li>Chat uses <code>type: &quot;woupi&quot;</code>. The level badge title is sent in <code>chatbadges</code>. Inline images are sent as <code>contentimg</code>.</li>
+                        <li>The dashboard has no user avatar, so <code>chatimg</code> is empty. Date separators, gifter notices and moderation buttons are never read as message text.</li>
+                        <li>DOM capture only. Dedupe is per DOM row, so repeated messages are kept.</li>
+                    </ul>
+                </article>
+
+                <article class="platform-card" id="sver">
+                    <h3>S.V.E.R - Chat Page Capture</h3>
+                    <p class="source-note">Implementation: <code>sources/sver.js</code></p>
+                    <ul class="requirements">
+                        <li>Open <code>https://sver.tv/CHANNEL/chat</code>.</li>
+                        <li>Chat uses <code>type: &quot;sver&quot;</code>. Message text is read from <code>.chat-body</code> only, so the timestamp, role badges, reply quote and mod actions never enter the message. Emotes are sent as <code>contentimg</code>.</li>
+                        <li>Role, tier, supporter and subscriber badges become <code>chatbadges</code>. The row has no user avatar, so <code>chatimg</code> is empty.</li>
+                        <li>System lines such as shield mode and subscriber-only notices are skipped. DOM capture only. Dedupe is per DOM row, so repeated messages are kept.</li>
+                    </ul>
+                </article>
+
+                <article class="platform-card" id="pogden">
+                    <h3>Pogden - Chat Popout Capture</h3>
+                    <p class="source-note">Implementation: <code>sources/pogden.js</code></p>
+                    <ul class="requirements">
+                        <li>Open <code>https://www.pogden.com/en/popout/chat/CHANNEL</code>.</li>
+                        <li>Chat uses <code>type: &quot;pogden&quot;</code>. The username is read from <code>button.c2-name</code>, and its title holds the <code>@login</code>. Badge, new-account and first-chat flags become <code>chatbadges</code>. Emotes are sent as <code>contentimg</code>.</li>
+                        <li>Message text is read from <code>.c2-body</code> only, so the timestamp, row actions and the React button never enter the message. The row has no user avatar, so <code>chatimg</code> is empty.</li>
+                        <li>&quot;Connecting to chat&quot; and other system rows are skipped because they have no body. Deleted rows are skipped too. DOM capture only. Dedupe is per DOM row, so repeated messages are kept.</li>
+                    </ul>
                 </article>
 
                 <article class="platform-card" id="razo">
