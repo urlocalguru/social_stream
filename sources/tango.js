@@ -193,19 +193,27 @@
 		return data;
 	}
 
-	function processRow(row){
+	// seedOnly: mark the row as already captured, but send nothing. Used for
+	// rows that are already in the log when the observer attaches.
+	function processRow(row, seedOnly){
 		if (!row || !row.matches){ return; }
 		try { if (!row.matches(CONFIG.ROW_SELECTOR)){ return; } } catch(e){ return; }
 		if (row.dataset.ssnDone){ return; }
-		row.dataset.ssnDone = "1";
-		if (markSeen(uuidOfTestid(row.getAttribute("data-testid")))){ return; }
+
+		const uuid = uuidOfTestid(row.getAttribute("data-testid"));
+		if (uuid && seenIds.has(uuid)){ return; } // already captured by either path
 
 		const kind = classifyRow(row);
 		if (kind === "join"){ return; } // "X started watching" — not chat
 
 		const data = (kind === "gift") ? parseGiftRow(row) : parseMessageRow(row);
-		if (!data){ return; }
-		pushMessage(data);
+		if (!data){ return; } // row has no text yet: leave it unmarked for a later pass
+
+		// Mark the shared ID only after the parse succeeds, so a row that was
+		// incomplete (and a later complete API copy) still reaches SSN once.
+		if (markSeen(uuid)){ return; } // a second copy of an event we captured
+		row.dataset.ssnDone = "1";
+		if (!seedOnly){ pushMessage(data); }
 	}
 
 	//////////////////////////////
@@ -220,7 +228,6 @@
 
 	function processApiTextEvent(ev){
 		if (!ev || !ev.id){ return; }
-		if (markSeen(String(ev.id))){ return; }
 
 		const et = (ev.eventType || "").toUpperCase();
 		if (et !== "MESSAGE" && et !== "MESSAGE_NEWBIE"){ return; }
@@ -231,9 +238,13 @@
 		if (!name || !text){ return; }
 		if (isSystemUsername(name)){ return; }
 
+		// Mark the shared ID only after validation, matching the DOM path.
+		if (markSeen(String(ev.id))){ return; }
+
+		// Text badges: plain strings are read as image URLs by the overlay.
 		const badges = [];
-		if (actor.verified){ badges.push("verified"); }
-		if (actor.vipStatus){ badges.push("vip"); }
+		if (actor.verified){ badges.push({ type: "text", text: "verified" }); }
+		if (actor.vipStatus){ badges.push({ type: "text", text: "vip" }); }
 
 		const data = baseData();
 		data.chatname = escapeHtml(name);
@@ -389,7 +400,10 @@
 		chatObserver.observe(target, { childList: true, subtree: true });
 		chatObserverTarget = target;
 
-		try { target.querySelectorAll(CONFIG.ROW_SELECTOR).forEach(processRow); } catch(e){}
+		// Rows already in the log are history: record their IDs, send nothing.
+		try {
+			target.querySelectorAll(CONFIG.ROW_SELECTOR).forEach(function(row){ processRow(row, true); });
+		} catch(e){}
 	}
 
 	setInterval(function(){

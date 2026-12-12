@@ -212,7 +212,8 @@
 		data.nameColor = nameColor;
 		data.chatmessage = escapeHtml(message);
 		data.chatimg = ""; // No user avatar img in a row (verified).
-		data.chatbadges = badges.map(escapeHtml);
+		// Text badges: plain strings are read as image URLs by the overlay.
+		data.chatbadges = badges.map(function(label){ return { type: "text", text: escapeHtml(label) }; });
 		data.contentimg = contentimg || "";
 		if (badges.some(function(b){ return /broadcaster/i.test(b); })){ data.membership = "broadcaster"; }
 		if (badges.some(function(b){ return /moderator/i.test(b); })){ data.membership = "mod"; }

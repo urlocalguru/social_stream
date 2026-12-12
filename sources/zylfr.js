@@ -274,7 +274,8 @@
 		data.nameColor = nameColor;
 		data.chatmessage = escapeHtml(message);
 		data.chatimg = avatar || "";
-		data.chatbadges = badges.map(escapeHtml);
+		// Text badges: plain strings are read as image URLs by the overlay.
+		data.chatbadges = badges.map(function(label){ return { type: "text", text: escapeHtml(label) }; });
 		data.contentimg = contentimg || "";
 		if (badges.some(function(b){ return /vip/i.test(b); })){ data.membership = "vip"; }
 		if (badges.some(function(b){ return /mod/i.test(b); })){ data.membership = "mod"; }
