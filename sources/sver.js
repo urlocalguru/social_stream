@@ -278,13 +278,9 @@
 		try {
 			if (request === "getSource") { sendResponse(CONFIG.SOURCE_TYPE); return; }
 			if (request === "focusChat") { sendResponse(focusChatInput()); return; }
-			if (request && typeof request === "object" && "settings" in request){
-				settings = request.settings || {};
-				sendResponse(true);
-				return;
-			}
-			if (request && typeof request === "object" && "state" in request){
-				isExtensionOn = !!request.state;
+			if (request && typeof request === "object" && ("settings" in request || "state" in request)){
+				if ("settings" in request){ settings = request.settings || {}; }
+				if ("state" in request){ isExtensionOn = !!request.state; }
 				sendResponse(true);
 				return;
 			}
