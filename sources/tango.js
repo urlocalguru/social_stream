@@ -48,6 +48,7 @@
 	let chatObserverTarget = null;
 	const seenIds = new Set(); // shared DOM + API dedupe, keyed on event uuid
 	let apiVersion = 0;
+	let apiVersionStream = ""; // the stream that issued the apiVersion cursor
 	let apiTimer = null;
 	let apiFailCount = 0; // backoff when the API rejects us (e.g. bad version cursor)
 
@@ -207,7 +208,13 @@
 		if (kind === "join"){ return; } // "X started watching" — not chat
 
 		const data = (kind === "gift") ? parseGiftRow(row) : parseMessageRow(row);
-		if (!data){ return; } // row has no text yet: leave it unmarked for a later pass
+		if (!data){
+			// Row has no text yet. Live rows stay unmarked for a later pass;
+			// rows seeded from the log are history, so mark them done and
+			// never send them when their text fills in later.
+			if (seedOnly){ row.dataset.ssnDone = "1"; }
+			return;
+		}
 
 		// Mark the shared ID only after the parse succeeds, so a row that was
 		// incomplete (and a later complete API copy) still reaches SSN once.
@@ -269,6 +276,11 @@
 			apiTimer = setTimeout(pollApiChained, CONFIG.API_POLL_MS);
 			return;
 		}
+		// The version cursor belongs to one stream. Start at 0 on a new stream.
+		if (streamId !== apiVersionStream){
+			apiVersion = 0;
+			apiVersionStream = streamId;
+		}
 		const url = CONFIG.API_BASE + "/" + encodeURIComponent(streamId) +
 				"/richFragment?version=" + encodeURIComponent(String(apiVersion));
 		const ctrl = new AbortController();
@@ -277,6 +289,8 @@
 			.then(function(r){ return r.ok ? r.json() : null; })
 			.then(function(d){
 				clearTimeout(timeout);
+				// Discard a late response for a stream the page has left.
+				if (streamIdFromUrl() !== streamId){ return; }
 				if (d && typeof d === "object" && d.code !== "FAILED_BAD_REQUEST"){
 					apiFailCount = 0;
 					if (d.version){ apiVersion = d.version; }
@@ -329,13 +343,9 @@
 		try {
 			if (request === "getSource") { sendResponse(CONFIG.SOURCE_TYPE); return; }
 			if (request === "focusChat") { sendResponse(focusChatInput()); return; }
-			if (request && typeof request === "object" && "settings" in request){
-				settings = request.settings || {};
-				sendResponse(true);
-				return;
-			}
-			if (request && typeof request === "object" && "state" in request){
-				isExtensionOn = !!request.state;
+			if (request && typeof request === "object" && ("settings" in request || "state" in request)){
+				if ("settings" in request){ settings = request.settings || {}; }
+				if ("state" in request){ isExtensionOn = !!request.state; }
 				sendResponse(true);
 				return;
 			}
@@ -353,9 +363,21 @@
 	//////////////////////////////
 	// 6) MutationObserver bootstrap (re-attach only; capture is event-driven)
 	//////////////////////////////
+	function processRowIfInLog(node){
+		try {
+			let el = node;
+			if (el && el.nodeType !== 1){ el = el.parentElement; }
+			const row = el && el.closest ? el.closest(CONFIG.ROW_SELECTOR) : null;
+			if (row && !row.dataset.ssnDone){ processRow(row); }
+		} catch(e){}
+	}
+
 	function onMutations(mutations){
 		if (!isExtensionOn){ return; }
 		mutations.forEach(function(m){
+			// Text or a child inserted inside an existing row (e.g. message text
+			// that loads after the row): retry the enclosing row.
+			processRowIfInLog(m.target);
 			m.addedNodes.forEach(function(node){
 				if (!(node instanceof HTMLElement)){ return; }
 				try {
