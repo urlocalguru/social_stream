@@ -362,7 +362,7 @@
 					if (node.matches && node.matches(CONFIG.ROW_SELECTOR)){ processRow(node); return; }
 				} catch(e){}
 				if (node.querySelectorAll){
-					try { node.querySelectorAll(CONFIG.ROW_SELECTOR).forEach(processRow); } catch(e){}
+					try { node.querySelectorAll(CONFIG.ROW_SELECTOR).forEach(function(row){ processRow(row); }); } catch(e){}
 				}
 			});
 		});
