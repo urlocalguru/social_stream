@@ -370,10 +370,11 @@
 	}
 
 	function onMutations(mutations){
-		if (!isExtensionOn){ return; }
 		mutations.forEach(function(m){
 			// Log cleared / re-rendered (reconnect, "Chat was cleared"):
 			// the next burst is history again, so re-enter history mode.
+			// Record the clear even while capture is off, so rows rendered
+			// after capture resumes are seeded, not sent.
 			try {
 				if (m.type === "childList" && m.removedNodes.length > 0 &&
 					chatObserverTarget && chatObserverTarget.childNodes.length === 0){
@@ -382,6 +383,7 @@
 					lastAddTime = Date.now();
 				}
 			} catch(e){}
+			if (!isExtensionOn){ return; }
 			m.addedNodes.forEach(function(node){
 				if (!(node instanceof HTMLElement)){ return; }
 				lastAddTime = Date.now();
