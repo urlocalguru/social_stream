@@ -15,6 +15,7 @@
 <script src="../../shared/utils/chatBadges.js"></script>
 <link rel="stylesheet" href="../../shared/utils/chatBadges.css">
 <script type="text/javascript" src="../../js/local-server-url.js"></script>
+<script src="../../shared/utils/chatOverlayFilters.js"></script>
 <script type="text/javascript" src="../../js/transport-dedupe.js"></script>
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -78,6 +79,22 @@ span:empty,
 	min-width: 1.9em;
 	width: auto;
 }
+
+.custom-type #chat-container { min-width: 0; max-width: 100%; }
+.custom-type .message-container { min-width: 0; padding-top: 0; }
+.custom-type .username-box {
+	display: flex;
+	position: relative;
+	max-height: none;
+	width: fit-content;
+	margin-bottom: -10px;
+	overflow-wrap: anywhere;
+}
+.custom-type .message, .custom-type .username-box {
+	box-sizing: border-box;
+	max-width: calc(100% - 30px);
+}
+.custom-type .message { display: block; margin-top: 0; }
 
 .username-box span {
 	display: inline-block;
@@ -255,6 +272,7 @@ img.ssn-content-image {
         if (!isNaN(_fs) && _fs > 0) {
             document.documentElement.style.fontSize = _fs + "px";
             document.body.style.fontSize = _fs + "px";
+            document.body.classList.add("custom-type");
         }
     }
     if (urlParams.has("fontfamily")) {
@@ -265,6 +283,7 @@ img.ssn-content-image {
             _gf.rel = "stylesheet";
             _gf.href = "https://fonts.googleapis.com/css2?family=" + encodeURIComponent(_safe).replace(/%20/g, "+") + ":wght@400;500;600;700&display=swap";
             document.head.appendChild(_gf);
+            document.body.classList.add("custom-type");
             document.body.style.fontFamily = "'" + _safe + "', sans-serif";
         }
     }
@@ -351,6 +370,7 @@ img.ssn-content-image {
         if (isDuplicateTransportDelivery(data, source)) {
             return;
         }
+        if (window.SSNChatFilters && SSNChatFilters.hides(data)) { return; }
         if (hideBots && data.bot) { return; }
         const messageContainer = document.createElement('div');
         messageContainer.classList.add('message-container');

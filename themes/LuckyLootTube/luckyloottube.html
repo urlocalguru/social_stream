@@ -13,6 +13,7 @@
     <link rel="icon" href="../../icons/favicon.ico" type="image/x-icon">
 <script src="../../libs/objects.js"></script>
 <script src="../../js/local-server-url.js"></script>
+<script src="../../shared/utils/chatOverlayFilters.js"></script>
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>From LuckyLootTube with Love</title>
@@ -456,6 +457,7 @@ text-shadow:
 
 
 /* Message text */
+.custom-chat-font .message { font-family: inherit; }
 .message {
 color: var(--text);
 font-size: var(--msgSize);
@@ -641,6 +643,7 @@ if (urlParams.has("fontfamily")) {
         _gf.rel = "stylesheet";
         _gf.href = "https://fonts.googleapis.com/css2?family=" + encodeURIComponent(_safe).replace(/%20/g, "+") + ":wght@400;500;600;700&display=swap";
         document.head.appendChild(_gf);
+        document.body.classList.add("custom-chat-font");
         document.body.style.fontFamily = "'" + _safe + "', sans-serif";
     }
 }
@@ -988,6 +991,7 @@ node.parentNode.removeChild(node);
 function processData(data) {
 if (!data) return;
 if (data.content) data = data.content;
+if (window.SSNChatFilters && SSNChatFilters.hides(data)) { return; }
 if (hideBots && data.bot) return;
 if (data.chatmessage || data.contentimg || data.hasDonation) addMessage(data);
 }

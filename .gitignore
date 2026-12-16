@@ -76,12 +76,15 @@ tests/*
 !tests/unlimited-db-extension.test.cjs
 !tests/server-controls-extension-e2e.cjs
 !tests/dock-filtered-history.test.js
+!tests/dock-message-blocking.test.js
 !tests/dock-queue-sync.test.cjs
 !tests/popup-search.test.js
 !tests/llm-provider-test-ssapp.e2e.cjs
 !tests/gosh-source-ssapp.e2e.cjs
 !tests/livacha-source-ssapp.e2e.cjs
 !tests/twitch-gif-message.test.js
+!tests/twitch-clip-preview.test.js
+!tests/twitch-cheer-text.test.js
 !tests/external-gifs.test.js
 !tests/gif-display.test.js
 !tests/twitch-watch-streak.test.js
@@ -114,6 +117,8 @@ scripts/*
 !scripts/seo-pages.json
 !scripts/README-seo.md
 !scripts/build-public-shop.py
+!scripts/publish-pages-assets.py
+!scripts/ssn-pages-assets.mjs
 !scripts/commerce-obs-smoke.cjs
 !scripts/commerce-printer-live.cjs
 !scripts/playwright-tikfinity-emotes-ssapp-e2e.cjs
@@ -376,6 +381,48 @@ claude-artifacts/
 .dev.vars.*
 !.env.example
 !.dev.vars.example
+.npmrc
+.netrc
+*.pem
+*.key
+*.ppk
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+credentials.json
+client_secret*.json
+secrets.json
+
+# Browser sessions, network recordings and local databases
+cookies.json
+storageState.json
+storage-state.json
+**/playwright/.auth/
+*.har
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db
+*.db-*
+*.bak
+*.dmp
+
+# Local workspace files
+.idea/
+.vscode/
+Desktop.ini
+
+# Local extension packages and signing output
+/cws-build/
+/web-ext-artifacts/
+*.crx
+*.xpi
+*.zip
+!thirdparty/johnny-reborn/source.zip
 
 # Private monetization server source and deployment files.
 monetization-server/

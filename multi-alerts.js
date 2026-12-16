@@ -1,6 +1,7 @@
 /*! Copyright (c) Social Stream Ninja contributors. https://socialstream.ninja/
  * SPDX-License-Identifier: GPL-3.0-only
  * When redistributing, retain the copyright, license and warranty notices. Mark and date modifications.
+ * 2026-12-14: Optional sticker and sound packs for Multi-Alerts.
  */
 const ALERT_CATEGORIES = Object.freeze({
   LIKE: 'like',
@@ -196,6 +197,10 @@ const SOURCE_ALIASES = Object.freeze({
 
 const urlParams = new URLSearchParams(window.location.search);
 if (urlParams.has('staticart')) document.body.classList.add('static-art');
+if (urlParams.get('fontfamily') && window.applyChatOverlayFont) {
+  document.body.classList.add('custom-font');
+  applyChatOverlayFont(urlParams.get('fontfamily'));
+}
 const SERVER_EXCLUSIVE_TRANSPORT_VERSION = '3.52.0';
 // Transport migration guard: only pages with full server parity may skip the legacy bridge.
 var TRANSPORT_CAPABILITIES = {
@@ -1298,7 +1303,9 @@ function pumpScreenEffect(entry) {
   entry.current = entry.queue.shift();
   entry.frame.style.display = '';
   armScreenEffectTimer(entry, 90000);
-  postScreenEffect(entry, { ssoPlay: entry.current.values, ssoId: entry.current.id, ssoStudioAlert: !!studioEffect });
+  const message = { ssoPlay: entry.current.values, ssoId: entry.current.id, ssoStudioAlert: !!studioEffect };
+  if (Number.isFinite(entry.current.cashValue)) message.ssoDonationUSD = entry.current.cashValue;
+  postScreenEffect(entry, message);
 }
 
 // A frame that never loads (the site was unreachable when the alert box started) is thrown away, with anything
@@ -1390,6 +1397,10 @@ function playScreenEffect(model, owner) {
       count: pickScreenEffectCount(model)
     }
   };
+  // Keep the original amount label. Only a paid play carries the value used by the donation filter.
+  if (studioEffect ? studioTrigger === 'donation' || studioTrigger === 'bits' : isValueAlertCategory(model.category)) {
+    play.cashValue = model.cashValue;
+  }
   entry.queue.push(play);
   // A burst of alerts must not leave moments playing long after their cards have gone.
   // A live Studio alert has no card. Paid events wait their turn up to the queue limit; a wave of follows,
@@ -1782,6 +1793,9 @@ function buildAlertViewModel(payload = {}, displayOnly = false) {
   const bodyFormat = {};
   const bodyText = buildBodyText(category, payload, viewerCount, bodyFormat);
   const effect = matchAlertEffect(category, payload, amount, sourceKey);
+  // An explicit effect or non-default preset keeps its existing presentation.
+  const packEvent = settings.alertPack && !effect && settings.styles[category] === DEFAULT_ALERT_STYLE
+    ? SSNAlertPacks.match(settings.alertPack, category, cashValue, payload, /gift/i.test(eventKey) ? pickGiftName(payload) : '') : null;
   const screenEffect = effect && !settings.hideMedia ? parseScreenEffectUrl(effect.media) : '';
   if (effect && effect.media && !parseScreenEffectUrl(effect.media)) mediaUrl = effect.media;
 
@@ -1795,6 +1809,7 @@ function buildAlertViewModel(payload = {}, displayOnly = false) {
     actor,
     amount,
     cashValue,
+    packEvent,
     effectSound: effect ? effect.sound : '',
     screenEffect,
     subtitle,
@@ -2128,6 +2143,7 @@ function readSettings() {
     beep: urlParams.has('beep'),
     beepVolume: Math.max(0, Math.min(1, parseNumberParam('beepvolume', 35) / 100)),
     customBeep: normalizeText(urlParams.get('custombeep')),
+    alertPack: window.SSNAlertPacks && SSNAlertPacks.parse(urlParams.get('alertpack')),
     alertEffects: readAlertEffects(),
     categorySounds: Object.fromEntries(
       Object.entries(CATEGORY_SOUND_PARAMS).map(([cat, param]) => [cat, normalizeText(urlParams.get(param))])
@@ -2198,12 +2214,38 @@ function applyPagePresentation() {
     sheet.href = window.SSNHostedAssetURL ? SSNHostedAssetURL(path) : path;
     document.head.appendChild(sheet);
   }
-  if (Object.values(settings.styles).some(style => ILLUSTRATED_PACKS.has(style))) {
+  if (settings.alertPack || Object.values(settings.styles).some(style => ILLUSTRATED_PACKS.has(style))) {
     const sheet = document.createElement('link');
     sheet.rel = 'stylesheet';
     const path = './themes/illustrated-packs/spotlight.css';
     sheet.href = window.SSNHostedAssetURL ? SSNHostedAssetURL(path) : path;
     document.head.appendChild(sheet);
+  }
+  if (settings.alertPack) {
+    const sheet = document.createElement('link');
+    sheet.rel = 'stylesheet';
+    sheet.href = './shared/alerts/packs.css';
+    document.head.appendChild(sheet);
+    const art = new Set();
+    const custom = new Set();
+    Object.values(settings.alertPack.events).forEach(item => {
+      if (!item.enabled) return;
+      art.add(SSNAlertPacks.clips[item.art].pack);
+      if (item.imageUrl) custom.add(item.imageUrl);
+    });
+    // A slow image host must not delay the overlay's load event.
+    if (custom.size) window.addEventListener('load', () => {
+      custom.forEach(url => {
+        const image = new Image();
+        image.referrerPolicy = 'no-referrer';
+        image.src = url;
+      });
+    }, { once: true });
+    art.forEach(id => {
+      const path = './themes/illustrated-packs/' + id + '.webp';
+      const image = new Image();
+      image.src = window.SSNHostedAssetURL ? SSNHostedAssetURL(path) : path;
+    });
   }
   document.documentElement.style.setProperty('--overlay-scale', String(settings.scale));
   document.documentElement.style.setProperty('--media-scale', String(settings.mediaScale));
@@ -2433,13 +2475,14 @@ function handleIncomingPayload(payload) {
       }
       const eventKey = pickEventKey(entry);
       const category = inferCategory(entry, !(studioTrigger === 'hype' && eventKey === 'hype_train'));
-      let amount = '';
+      let amount = '', cashValue;
       if (studioTrigger === 'donation' || studioTrigger === 'bits') {
         if (studioTrigger === 'bits' && category !== ALERT_CATEGORIES.BITS) return;
         if (!isValueAlertCategory(category) && (category || entry.event || entry.membership || entry.donoValue == null)) return;
         amount = pickDonationLabel(entry);
         const value = pickCashValue(entry, amount, pickSourceKey(entry));
         if (!(value > 0)) return;
+        cashValue = value;
         if (urlParams.get('donationmatch') === 'exact') {
           if (!(settings.minDonationValue > 0) || Math.round(value * 100) !== Math.round(settings.minDonationValue * 100)) return;
         } else {
@@ -2467,7 +2510,7 @@ function handleIncomingPayload(payload) {
         viewerCount = streamlabsWidgetCount(entry.meta?.tokens?.count);
       }
       playScreenEffect({ screenEffect: studioEffect, payload: entry, category, eventKey, viewerCount,
-        actor: pickActorName(entry), amount });
+        actor: pickActorName(entry), amount, cashValue });
     });
     return;
   }
@@ -2541,6 +2584,14 @@ function playModelSound(model, card, previousStreakCard) {
   const audio = previousStreakCard ? previousStreakCard.giftAudio :
     { started: playAlertSound(model), token: state.soundSequence };
   if (!audio) return;
+  // Start the sticker motion with its cue. A slow or blocked audio device must
+  // never hold up the alert, and a growing gift streak should update immediately.
+  if (model.packEvent && !previousStreakCard && settings.beep && SSNAlertPacks.sound(model.packEvent)) {
+    card.classList.add('pack-waiting');
+    const release = () => card.classList.remove('pack-waiting');
+    const timer = setTimeout(release, 250);
+    audio.started.then(() => { clearTimeout(timer); release(); });
+  }
   if (pickTikTokGiftStreakId(model.payload)) card.giftAudio = audio;
   audio.started.then(function () {
     if (state.soundSequence === audio.token && card.isConnected && !state.muted &&
@@ -2549,8 +2600,14 @@ function playModelSound(model, card, previousStreakCard) {
 }
 
 function controlAlertPlayback(command) {
-  if (command === 'mute') { state.muted = true; stopActiveAlertSound(); if (typeof TTS !== 'undefined' && TTS.clearQueue) TTS.clearQueue(); }
-  if (command === 'unmute') state.muted = false;
+  if (command === 'mute' || command === 'unmute') {
+    state.muted = command === 'mute';
+    if (window.SSNStickers && SSNStickers.setMuted) SSNStickers.setMuted(state.muted);
+    if (state.muted) {
+      stopActiveAlertSound();
+      if (typeof TTS !== 'undefined' && TTS.clearQueue) TTS.clearQueue();
+    }
+  }
   if (command === 'pause') state.paused = true;
   if (command === 'resume') { state.paused = false; processQueue(); }
   if (command === 'clear') clearAlert({ clearQueue: true });
@@ -2886,6 +2943,10 @@ function renderAlert(model) {
   const accentRgb = toAccentRgbTriplet(model.accent);
   const eventClass = normalizeCssToken(model.eventKey);
   article.className = `alert-card theme-${styleKey} category-${model.category} event-${eventClass}`;
+  if (settings.stack && ['twitch', 'micro', 'broadcast', 'outline', 'pills', 'neon', 'paper'].includes(styleKey)) {
+    const strip = ['horizontal', 'marquee'].includes(urlParams.get('layout'));
+    if (parseNumberParam('rowwidth', strip ? 360 : 820) < 640) article.classList.add('narrow-stack-card');
+  }
   const motionStyle = MOTION_ALERT_STYLES.has(styleKey);
   if (motionStyle) article.classList.add('motion-alert');
   if (ILLUSTRATED_PACKS.has(styleKey)) article.dataset.pack = styleKey;
@@ -2910,6 +2971,19 @@ function renderAlert(model) {
 
   if (settings.compact) {
     article.classList.add('compact');
+  }
+
+  if (model.packEvent) {
+    article.classList.remove('theme-' + styleKey);
+    article.classList.add('pack-alert');
+    const caption = settings.alertPack.caption;
+    const detail = settings.hideAmount && model.amount
+      ? buildHeadline(model.category, model.eventKey, model.actor, '', model.viewerCount, model.payload).tail
+      : model.headlineTail;
+    const media = !settings.hideMedia && model.mediaUrl ? buildAlertMedia(model, article) : null;
+    if (settings.alertPack.motion === 'still') article.classList.add('static-art');
+    article.appendChild(SSNAlertPacks.sticker(model.packEvent, caption ? model.headlineLead : '', caption ? detail : '', media, settings.alertPack.motion));
+    return article;
   }
 
   const header = document.createElement('div');
@@ -3307,12 +3381,15 @@ async function playAlertSound(model) {
 
   const categorySound = model.category && settings.categorySounds[model.category];
   const soundToken = state.soundSequence;
-  const customSrc = model.effectSound || categorySound || settings.customBeep;
+  const override = model.effectSound || categorySound || settings.customBeep;
+  const clip = !override && model.packEvent && SSNAlertPacks.sound(model.packEvent);
+  if (!override && model.packEvent && !clip) return;
+  const customSrc = override || (clip && clip.url);
 
   if (customSrc && elements.audio) {
     try {
       elements.audio.src = window.SSNHostedSoundPackURL(customSrc);
-      elements.audio.volume = settings.beepVolume;
+      elements.audio.volume = clip ? Math.min(1, settings.beepVolume * clip.gain) : settings.beepVolume;
       elements.audio.currentTime = 0;
       await new Promise((resolve, reject) => {
         const ready = () => { cleanup(); resolve(); };
@@ -3337,6 +3414,7 @@ async function playAlertSound(model) {
       if (state.soundSequence !== soundToken) return;
       noteBlockedAudio(error);
       log('custom beep failed', error);
+      if (clip) return;
     }
   }
 

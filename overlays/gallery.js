@@ -5,23 +5,31 @@
 		$("gallery").focus();
 		window.scrollTo(0, 0);
 	});
-	var OBS_TEMPLATES = ["pets", "status", "scenename", "scenetimer", "rundown", "recap", "livetimer", "growth", "lowerthirdfx", "coins3d", "winner", "fireworks", "namedraw", "podium", "moment", "raid", "numberdraw", "dice", "spinner", "coinflip", "carddraw", "listdraw", "crystalball", "rps", "followburst", "subforge", "giftdrop", "tipchest", "cheergems", "stickerpop", "neonthanks", "raidfleet", "levelup", "clink", "meteor", "dragon", "vault", "launch", "storm", "supernova", "tipplane", "tomatosplat", "glassbreak", "donuttoss", "ufopickup", "cookieheist", "popcornpanic", "krakenink", "cuckoocall", "potionspill", "prizeclaw", "pinataparty", "nutcrackerdrum", "northpoleparcel", "midnightspire", "penguintoast", "frostmimic"];
+	var OBS_TEMPLATES = ["pets", "status", "scenename", "scenetimer", "rundown", "recap", "livetimer", "growth", "lowerthirdfx", "coins3d", "winner", "fireworks", "namedraw", "podium", "moment", "raid", "numberdraw", "dice", "spinner", "coinflip", "carddraw", "listdraw", "crystalball", "rps", "followburst", "subforge", "giftdrop", "tipchest", "cheergems", "stickerpop", "pixelarrival", "neonthanks", "raidfleet", "levelup", "clink", "meteor", "dragon", "vault", "launch", "storm", "supernova", "tipplane", "tomatosplat", "glassbreak", "donuttoss", "ufopickup", "cookieheist", "popcornpanic", "krakenink", "cuckoocall", "potionspill", "prizeclaw", "pinataparty", "nutcrackerdrum", "northpoleparcel", "midnightspire", "penguintoast", "frostmimic"];
 	var catalog = window.StudioCollections;
 	// One look carried across several templates; looks.js lists them.
 	var kits = SSO.kits || [];
 	function kitById(id) { return kits.filter(function (kit) { return kit.id === id; })[0]; }
 	var MAX_LOADING = 2;
 	var collectionPicks = {
-		breaks: ["lastlighthouse", "arcadebreak", "screen", "vscreen", "rainhouse", "countscreen"],
+		breaks: ["groovetrip", "lastlighthouse", "arcadebreak", "screen", "vscreen", "rainhouse", "countscreen"],
 		backgrounds: ["lastlighthouse", "pixelscenes", "retroplay", "liquidlight", "backdrop", "photo", "tinyworld", "city", "retrofight"],
-		arcade: ["retroplay", "tmnt", "retrofight", "hordes", "starpatrol", "relicparty", "arcadebreak"],
+		arcade: ["lanternlake", "fossilclub", "shuttersafari", "retroplay", "tmnt", "retrofight", "hordes", "starpatrol", "relicparty", "arcadebreak"],
 		frames: ["frame", "clover", "corners", "photoframe"], alerts: ["donuttoss", "givingtree", "meteor", "raid"],
 		activities: ["clover", "dice", "trivia", "spinner"], shops: ["givingtree", "merch", "tipmenu", "vshop"],
 		widgets: ["banner", "clock", "lowerthird", "nowplaying"]
 	};
 	var state = { input: "", cat: "all", type: "", tags: [], q: "", sort: "mix", page: 1 };
 	var galleryFilters = "";
-	var quickTags = ["retro", "cyber", "gaming", "cozy"];
+	var quickTags = {
+		all: ["retro", "cyber", "gaming", "cozy", "christmas", "newyear", "fireplace", "string lights", "countdown", "fireworks", "winter", "pixel-art", "cinematic"],
+		backgrounds: ["cozy", "fireplace", "christmas", "winter", "snow", "rain", "city", "night", "nature", "ocean", "space", "pixel-art", "cinematic", "gaming"],
+		photos: ["fireplace", "christmas", "cozy", "snow", "rain", "night", "studio", "office", "city", "nature", "gaming", "fantasy", "music", "sports"],
+		breaks: ["countdown", "christmas", "newyear", "fireplace", "cozy", "retro", "gaming", "winter", "city", "night", "nature", "space"],
+		frames: ["string lights", "christmas", "newyear", "cozy", "gaming", "cyber", "winter", "snow", "retro", "cute", "elegant", "simple"],
+		widgets: ["countdown", "newyear", "time zones", "christmas", "retro", "gaming", "simple", "pro", "cozy", "clockwork"],
+		alerts: ["fireworks", "newyear", "ball drop", "countdown", "christmas", "celebrate", "follow", "donation", "gaming", "cute", "retro"]
+	};
 	var tagLabels = Object.create(null);
 	SSO.VIBES.forEach(function (style) { tagLabels[style[0]] = style[1]; });
 	tagLabels.cyber = "Neon / cyber";
@@ -283,7 +291,7 @@
 			render();
 		});
 	});
-	var otherTags = Object.keys(tagLabels).filter(function (tag) { return quickTags.indexOf(tag) === -1; })
+	var otherTags = Object.keys(tagLabels)
 		.sort(function (a, b) { return tagLabels[a].localeCompare(tagLabels[b]); });
 	function toggleTag(tag) {
 		var pos = state.tags.indexOf(tag);
@@ -293,7 +301,7 @@
 		render();
 	}
 	var tagBox = $("tag-buttons"), moreTags = $("more-tags");
-	var tagButtons = quickTags.concat(otherTags).map(function (tag) {
+	var tagButtons = otherTags.map(function (tag) {
 		var button = document.createElement("button");
 		button.type = "button";
 		button.className = "chip";
@@ -308,16 +316,18 @@
 	moreTags.onchange = function () {
 		if (this.value) toggleTag(this.value);
 	};
+	var tagOrder = [];
 	function fitTags() {
 		var focused = document.activeElement, chosen = moreTags.value;
 		tagButtons.forEach(function (button) {
-			button.hidden = button.disabled && quickTags.indexOf(button.dataset.tag) < 0;
+			button.hidden = button.disabled;
 		});
 		var space = tagBox.getBoundingClientRect().width, gap = parseFloat(getComputedStyle(tagBox).columnGap) || 0;
 		// Measure before hiding any chips. Keep active filters reachable first, then fill the row with available tags.
 		var chips = tagButtons.filter(function (button) { return !button.hidden; }).map(function (button) {
 			var selected = button.getAttribute("aria-pressed") === "true";
-			return { button: button, width: button.getBoundingClientRect().width, priority: selected ? 0 : button.disabled ? 2 : 1 };
+			var rank = tagOrder.indexOf(button.dataset.tag);
+			return { button: button, width: button.getBoundingClientRect().width, priority: selected ? -1 : rank < 0 ? tagOrder.length : rank };
 		});
 		chips.sort(function (a, b) { return a.priority - b.priority; });
 		chips.forEach(function (chip) {
@@ -345,6 +355,16 @@
 	else window.addEventListener("resize", fitTags);
 	if (document.fonts) document.fonts.ready.then(fitTags);
 	function showTags(presets) {
+		var order = quickTags[state.group] || quickTags[state.collection] || quickTags.all;
+		if (tagOrder !== order) {
+			tagOrder = order;
+			// Keep chip tab order in sync with the collection. More tags stays alphabetical.
+			tagButtons.forEach(function (button) { tagBox.appendChild(button); });
+			order.slice().reverse().forEach(function (tag) {
+				var button = tagButtons.find(function (b) { return b.dataset.tag === tag; });
+				if (button) tagBox.insertBefore(button, tagBox.firstChild);
+			});
+		}
 		var available = Object.create(null);
 		presets.forEach(function (card) { card.tags.forEach(function (tag) { available[tag] = true; }); });
 		tagButtons.forEach(function (button) {
@@ -530,11 +550,18 @@
 	document.addEventListener("visibilitychange", function () { if (document.hidden) stopMotion(); else pump(); });
 	function size(box, frame, card) {
 		var dims = card.info.describe().size;
-		var s = Math.min(box.clientWidth / dims[0], box.clientHeight / dims[1]) * 0.94;
+		// Match the full-bleed scene poster when playback starts. Widgets keep their inset.
+		var full = dims[0] * 9 === dims[1] * 16 && box.querySelector("img") &&
+			card.info.uses.some(function (use) { return use === "backgrounds" || use === "breaks"; });
+		// The strings enter from the top and both sides. Keep those edges flush in a short card.
+		var strings = card.def.id === "corners" && card.preset.values.kind.indexOf("lights-") === 0;
+		var rect = full || strings ? box.getBoundingClientRect() : null;
+		var w = rect ? rect.width : box.clientWidth, h = rect ? rect.height : box.clientHeight;
+		var s = strings ? w / dims[0] : Math.min(w / dims[0], h / dims[1]) * (full ? 1 : 0.94);
 		frame.style.width = dims[0] + "px";
 		frame.style.height = dims[1] + "px";
-		frame.style.left = ((box.clientWidth - dims[0] * s) / 2) + "px";
-		frame.style.top = ((box.clientHeight - dims[1] * s) / 2) + "px";
+		frame.style.left = ((w - dims[0] * s) / 2) + "px";
+		frame.style.top = strings ? "0px" : ((h - dims[1] * s) / 2) + "px";
 		frame.style.transform = "scale(" + s + ")";
 	}
 
@@ -793,7 +820,11 @@
 				sub.appendChild(document.createTextNode(" ")); sub.appendChild(b);
 			}
 			var labels = { donations: "Donation alerts", events: "Event alerts", chat: "Live chat", hosted: "Via Multi-Alerts" };
-			if (labels[card.input]) badge(labels[card.input]);
+			if (card.def.heartGame) {
+				var input = card.preset.values.count || card.def.defaultCount;
+				var activityLabels = { follows: "Follows", subs: "Subscriptions", reactions: "Reactions" };
+				badge(card.def.namedLikes ? "Named likes" : activityLabels[input] || "Likes & hearts");
+			} else if (labels[card.input]) badge(labels[card.input]);
 			if (OBS_TEMPLATES.indexOf(card.def.id) >= 0) badge("OBS", "Reacts to OBS scene changes or going live");
 			if (card.def.still) badge("PNG", "Downloadable channel artwork");
 			var poster = card.preset.thumbnail || catalog.poster(card.def.id, card.preset.name);

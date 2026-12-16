@@ -15,6 +15,7 @@
 <script src="../../shared/utils/chatBadges.js"></script>
 <link rel="stylesheet" href="../../shared/utils/chatBadges.css">
 <script type="text/javascript" src="../../js/local-server-url.js"></script>
+<script src="../../shared/utils/chatOverlayFilters.js"></script>
 <script type="text/javascript" src="../../js/transport-dedupe.js"></script>
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -120,6 +121,24 @@
             animation: slideFadeIn 0.5s ease forwards;
             position: relative;
             word-wrap: break-word;
+        }
+
+        .custom-type .message {
+            box-sizing: border-box;
+            max-width: calc(100% - 15px);
+            max-height: none;
+            padding-top: 0;
+        }
+
+        .custom-type .username-box {
+            position: relative;
+            top: auto;
+            width: fit-content;
+            max-width: 100%;
+            box-sizing: border-box;
+            margin: -19px 0 5px -8px;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         .text {
@@ -251,6 +270,7 @@ img.ssn-content-image {
 		if (!isNaN(_fs) && _fs > 0) {
 			document.documentElement.style.fontSize = _fs + "px";
 			document.body.style.fontSize = _fs + "px";
+			document.body.classList.add("custom-type");
 		}
 	}
 	if (urlParams.has("fontfamily")) {
@@ -261,6 +281,7 @@ img.ssn-content-image {
 			_gf.rel = "stylesheet";
 			_gf.href = "https://fonts.googleapis.com/css2?family=" + encodeURIComponent(_safe).replace(/%20/g, "+") + ":wght@400;500;600;700&display=swap";
 			document.head.appendChild(_gf);
+			document.body.classList.add("custom-type");
 			document.body.style.fontFamily = "'" + _safe + "', sans-serif";
 		}
 	}
@@ -401,6 +422,7 @@ img.ssn-content-image {
 		if (isDuplicateTransportDelivery(data, source)) {
 			return;
 		}
+		if (window.SSNChatFilters && SSNChatFilters.hides(data)) { return; }
 		if (hideBots && data.bot) { return; }
 		if (!data || (!data.chatmessage && !data.contentimg && !data.hasDonation && !data.donation)) {
 			console.error("Invalid message data", data);

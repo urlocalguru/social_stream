@@ -15,6 +15,7 @@
 <script src="../../shared/utils/chatBadges.js"></script>
 <link rel="stylesheet" href="../../shared/utils/chatBadges.css">
 <script type="text/javascript" src="../../js/local-server-url.js"></script>
+<script src="../../shared/utils/chatOverlayFilters.js"></script>
 <script type="text/javascript" src="../../js/transport-dedupe.js"></script>
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -84,6 +85,14 @@ body {
   min-height: 20px;
   line-height: 1.2;
 }
+
+.custom-type .message::before { display: none; }
+.custom-type .name {
+  background: linear-gradient(90deg, var(--win-titlebar-blue), var(--win-titlebar-light));
+  min-height: 16px;
+  line-height: 1.35;
+}
+.custom-type .avatar { top: max(29px, calc(1.35em + 12px)); }
 
 .source-icon {
   position: absolute;
@@ -232,6 +241,7 @@ body.retro { filter: contrast(1.08) saturate(0.92) sepia(0.12); }
 		if (!isNaN(_fs) && _fs > 0) {
 			document.documentElement.style.fontSize = _fs + "px";
 			document.body.style.fontSize = _fs + "px";
+			document.body.classList.add("custom-type");
 		}
 	}
 	if (urlParams.has("fontfamily")) {
@@ -242,6 +252,7 @@ body.retro { filter: contrast(1.08) saturate(0.92) sepia(0.12); }
 			_gf.rel = "stylesheet";
 			_gf.href = "https://fonts.googleapis.com/css2?family=" + encodeURIComponent(_safe).replace(/%20/g, "+") + ":wght@400;500;600;700&display=swap";
 			document.head.appendChild(_gf);
+			document.body.classList.add("custom-type");
 			document.body.style.fontFamily = "'" + _safe + "', sans-serif";
 		}
 	}
@@ -337,6 +348,7 @@ body.retro { filter: contrast(1.08) saturate(0.92) sepia(0.12); }
 		if (isDuplicateTransportDelivery(data, source)) {
 			return;
 		}
+		if (window.SSNChatFilters && SSNChatFilters.hides(data)) { return; }
 		if (hideBots && data.bot) { return; }
 		const messageDiv = document.createElement('div');
 		messageDiv.classList.add('message');

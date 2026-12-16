@@ -2,25 +2,34 @@
 
 // The model remains a separate, unchanged CC BY-SA 3.0 asset.
 // Runtime and model attribution: ../../thirdparty/fasttext/NOTICE.txt.
-importScripts('../utils/hostedAssets.js');
+var workerURL = self.ssnWorkerURL || self.location.href;
+importScripts(new URL('../utils/hostedAssets.js', workerURL).href);
 var classifier = null;
 var loading = null;
 
 function loadLanguageClassifier() {
     if (!loading) {
         loading = (async function () {
-            importScripts('../../thirdparty/fasttext/fasttext.js');
-            var base = new URL('../../thirdparty/fasttext/', self.location.href).href;
-            var runtime = await FastTextModule({
-                locateFile: function (file) { return base + file; }
-            });
-            var response = await fetch(self.SSNHostedAssetURL('lid.176.ftz', base));
-            if (!response.ok) throw new Error('Language model could not be loaded.');
-            runtime.FS.writeFile('/lid.176.ftz', new Uint8Array(await response.arrayBuffer()));
-            classifier = new runtime.FastText();
-            classifier.loadModel('/lid.176.ftz');
-            runtime.FS.unlink('/lid.176.ftz');
-        }());
+            var base = new URL('../../thirdparty/fasttext/', workerURL).href;
+            importScripts(base + 'fasttext.js');
+            var loaded = await Promise.all([
+                FastTextModule({ locateFile: function (file) { return base + file; } }),
+                fetch(self.SSNHostedAssetURL('lid.176.ftz', base)).then(function (response) {
+                    if (!response.ok) throw new Error('Language model could not be loaded.');
+                    return response.arrayBuffer();
+                })
+            ]);
+            var runtime = loaded[0];
+            runtime.FS.writeFile('/lid.176.ftz', new Uint8Array(loaded[1]));
+            try {
+                var model = new runtime.FastText();
+                model.loadModel('/lid.176.ftz');
+                classifier = model;
+            } finally { runtime.FS.unlink('/lid.176.ftz'); }
+        }()).catch(function (error) {
+            loading = null;
+            throw error;
+        });
     }
     return loading;
 }

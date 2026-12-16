@@ -89,7 +89,7 @@ document.addEventListener("DOMContentLoaded", function () {
 		var next = SSO.get($("tpl").value);
 		var target = new URLSearchParams(SSO.presetQuery(next, next.presets[0]));
 		var nextTrigger = SSO.alertFor(next, (next.presets[0] && next.presets[0].values) || {});
-		if (SSO.alertFor(def, cfg) && nextTrigger && (cfg.session || "").trim()) {
+		if ((SSO.alertFor(def, cfg) && nextTrigger || def.heartGame && next.heartGame) && (cfg.session || "").trim()) {
 			// A session the next page fills in by itself stays out of its address.
 			if (knownSession().get("session") !== cfg.session) {
 				["session", "password"].forEach(function (key) { if (cfg[key]) target.set(key, cfg[key]); });
@@ -107,6 +107,15 @@ document.addEventListener("DOMContentLoaded", function () {
 	});
 	$("name").textContent = def.name;
 	$("desc").textContent = def.description || "";
+	if (def.heartGame) {
+		var heartGuide = document.createElement("a");
+		heartGuide.href = "../docs/reactions-guide.html#games";
+		heartGuide.target = "_blank";
+		heartGuide.rel = "noopener";
+		heartGuide.textContent = "Supported sites and modes";
+		$("desc").appendChild(document.createTextNode(" "));
+		$("desc").appendChild(heartGuide);
+	}
 	document.title = def.name + " - Overlay Editor - Social Stream Ninja";
 	SSO.describeDesign(def);
 
@@ -146,6 +155,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
 	// ---------- form ----------
 	function visible(field) {
+		if (def.id === "screen" && SSO.christmasRooms && SSO.christmasRooms.indexOf(cfg.backdrop) >= 0) {
+			if (["c1", "c2", "c3"].indexOf(field.key) >= 0 || (field.key === "speed" && !cfg.motion)) return false;
+		}
+		if (def.heartGame && field.key === "startAt" && cfg.firstTotal && (cfg.count === "youtube" || cfg.count === "tiktok")) { return false; }
 		if (def.id === "frame" && field.key === "tagbg" && ["lk-signal", "lk-swiss", "lk-neon"].indexOf(cfg.style) !== -1) { return false; }
 		var trigger = SSO.alertFor(def, cfg);
 		if (def.alertTrigger && !trigger && ["session", "password"].indexOf(field.key) !== -1) { return false; }
@@ -439,6 +452,18 @@ document.addEventListener("DOMContentLoaded", function () {
 		return parts;
 	}
 
+	// Some presets and saved links use a value between the usual slider notches.
+	// Start both controls on that value, keeping the normal step when it fits.
+	function inputStep(field, value) {
+		var step = field.step || 1, offset = value - (field.min || 0);
+		if (Math.abs(offset - Math.round(offset / step) * step) < 1e-9) { return step; }
+		for (var unit = 1; unit >= 0.000001; unit /= 10) {
+			if (Math.abs(offset / unit - Math.round(offset / unit)) < 1e-8 &&
+				Math.abs(step / unit - Math.round(step / unit)) < 1e-8) { return unit; }
+		}
+		return "any";
+	}
+
 	function control(field) {
 		var wrap = document.createElement("div");
 		wrap.className = "fld" + (field.type === "bool" ? " bool" : "");
@@ -484,7 +509,7 @@ document.addEventListener("DOMContentLoaded", function () {
 				ta.value = value;
 				ta.addEventListener("input", function () { cfg[field.key] = ta.value; mine[field.key] = true; update(); });
 				if (def.id === "logocube" && field.key === "faces") {
-					label.removeAttribute("for"); cubeFaces(wrap, ta);
+					ta.setAttribute("aria-label", field.label); cubeFaces(wrap, ta);
 				} else {
 					wrap.appendChild(ta);
 					if (field.image) { wrap.appendChild(imageUploadButton(ta)); }
@@ -495,12 +520,12 @@ document.addEventListener("DOMContentLoaded", function () {
 				var rng = document.createElement("input");
 				rng.type = "range";
 				rng.id = id;
-				rng.min = field.min; rng.max = field.max; rng.step = field.step || 1;
+				rng.min = field.min; rng.max = field.max; rng.step = inputStep(field, value);
 				rng.value = value;
 				var num = document.createElement("input");
 				num.type = "number";
 				num.className = "val";
-				num.min = field.min; num.max = field.max; num.step = field.step || 1;
+				num.min = field.min; num.max = field.max; num.step = rng.step;
 				num.value = value;
 				num.setAttribute("aria-label", field.label);
 				rng.addEventListener("input", function () { num.value = rng.value; cfg[field.key] = parseFloat(rng.value); update(); refreshVisibility(); });
@@ -545,7 +570,7 @@ document.addEventListener("DOMContentLoaded", function () {
 				if (field.type === "number") {
 					if (field.min != null) { inp.min = field.min; }
 					if (field.max != null) { inp.max = field.max; }
-					inp.step = field.step || 1;
+					inp.step = inputStep(field, value);
 					inp.addEventListener("change", function () { inp.value = cfg[field.key]; });
 				}
 				inp.value = value;
@@ -577,6 +602,23 @@ document.addEventListener("DOMContentLoaded", function () {
 			help.textContent = field.help;
 			wrap.appendChild(help);
 		}
+		if (field.listen || field.listenClip) {
+			wrap.classList.add("with-listen");
+			var listen = document.createElement("button");
+			listen.type = "button";
+			listen.className = "btn small";
+			listen.textContent = "Listen";
+			listen.setAttribute("aria-label", "Preview " + field.label);
+			listen.setAttribute("aria-pressed", "false");
+			listen.addEventListener("click", function () {
+				SSNSound.listen(listen, SSNSound.scene(def.id, cfg), field.listen || field.listenClip, cfg);
+			});
+			if (field.listenClip) {
+				listen.disabled = !value;
+				sel.addEventListener("change", function () { listen.disabled = !sel.value; });
+			}
+			wrap.appendChild(listen);
+		}
 		return wrap;
 	}
 
@@ -605,13 +647,11 @@ document.addEventListener("DOMContentLoaded", function () {
 			var el = $("form").querySelector('[data-key="' + f.key + '"]');
 			if (el) { el.style.display = visible(f) ? "" : "none"; }
 		});
-		if (typeof def.alertTrigger === "function") {
-			var session = $("f-session");
-			if (session) {
-				var section = session.closest("fieldset");
-				section.hidden = Array.prototype.every.call(section.querySelectorAll("[data-key]"), function (row) { return row.style.display === "none"; });
-			}
-		}
+		$("form").querySelectorAll("fieldset").forEach(function (section) {
+			section.hidden = Array.prototype.every.call(section.querySelectorAll("[data-key]"), function (row) {
+				return row.style.display === "none";
+			});
+		});
 	}
 
 	// ---------- preview + output ----------
@@ -619,30 +659,95 @@ document.addEventListener("DOMContentLoaded", function () {
 	if (["game", "dark", "light", "checker"].indexOf(bg) === -1) { bg = "game"; }
 	// Channel art is looked at on a channel page, not over a game.
 	if (still) { $("bg").remove(0); if (bg === "game") { bg = "dark"; } }
-	$("bg").value = bg;
-	$("bg").addEventListener("change", function () { bg = $("bg").value; SSO.store.set("editor-bg", bg); $("box").className = "frame-box bg-" + bg; });
-	$("box").className = "frame-box bg-" + bg;
+	// A screenshot for checking contrast stays in this tab. It is never part of the overlay link.
+	var localPreview = "", loadingPreview;
+	function showBackground() {
+		$("activePhoto").hidden = !localPreview;
+		$("bg").value = localPreview ? "photo" : bg;
+		$("box").className = "frame-box" + (localPreview ? "" : " bg-" + bg);
+		$("box").style.background = localPreview ? 'center / cover no-repeat url("' + localPreview + '")' : "";
+	}
+	$("bg").addEventListener("change", function () {
+		if (this.value === "local") {
+			this.value = localPreview ? "photo" : bg;
+			$("previewFile").click();
+			return;
+		}
+		if (this.value === "photo") { return; }
+		loadingPreview = null;
+		if (localPreview) { URL.revokeObjectURL(localPreview); localPreview = ""; }
+		bg = this.value;
+		SSO.store.set("editor-bg", bg);
+		showBackground();
+	});
+	$("previewFile").addEventListener("change", function () {
+		if (!this.files.length) { return; }
+		var url = URL.createObjectURL(this.files[0]), image = new Image();
+		loadingPreview = image;
+		this.value = "";
+		image.onload = function () {
+			if (loadingPreview !== image) { URL.revokeObjectURL(url); return; }
+			loadingPreview = null;
+			if (localPreview) { URL.revokeObjectURL(localPreview); }
+			localPreview = url;
+			showBackground();
+		};
+		image.onerror = function () {
+			URL.revokeObjectURL(url);
+			if (loadingPreview === image) { loadingPreview = null; toast("Could not open this image"); }
+		};
+		image.src = url;
+	});
+	showBackground();
 
 	function currentSize() {
 		var base = def.sizeFor ? def.sizeFor(cfg, false, strip) : def.size;
 		return [SSO.clamp(Math.round(size[0] || base[0]), 50, 7680), SSO.clamp(Math.round(size[1] || base[1]), 20, 4320)];
 	}
+	var actualSize = false;
+	$("zoom").addEventListener("click", function () {
+		actualSize = !actualSize;
+		fit();
+	});
 	function fit() {
 		var s = currentSize();
-		var stage = $("stage");
+		var stage = $("stage"), zoom = $("zoom"), box = $("box");
+		var center = !stage.classList.contains("actual") || box.clientWidth !== s[0] || box.clientHeight !== s[1];
 		stage.className = "stage" + (strip ? " strip" : "");
 		if (!strip) { stage.style.height = ""; }
 		// In a strip one picture fills the width, whatever its height: the rest are a swipe away, and a tall one
 		// scrolls down inside the preview.
 		var scale = strip ? Math.min((stage.clientWidth - 24) / 344, 1) : Math.min((stage.clientWidth - 40) / s[0], (stage.clientHeight - 40) / s[1], 1);
 		if (strip) { stage.style.height = SSO.clamp(Math.round(s[1] * scale) + 16, 200, Math.round(window.innerHeight * 0.62)) + "px"; }
+		// Keep the iframe at the requested OBS dimensions. Zoom only changes the view of it.
+		if (still || scale >= 1) { actualSize = false; }
+		zoom.disabled = scale >= 1;
+		zoom.textContent = actualSize ? "Fit" : "1:1";
+		zoom.title = actualSize ? "Fit preview to window" : "Preview at actual size";
+		zoom.setAttribute("aria-label", zoom.title);
+		if (actualSize) {
+			scale = 1;
+			stage.classList.add("actual");
+			stage.tabIndex = 0;
+		} else {
+			stage.removeAttribute("tabindex");
+		}
 		var frame = $("preview");
 		frame.style.width = s[0] + "px";
 		frame.style.height = s[1] + "px";
 		frame.style.transform = "scale(" + scale + ")";
-		$("box").style.width = (s[0] * scale) + "px";
-		$("box").style.height = (s[1] * scale) + "px";
+		box.style.width = (s[0] * scale) + "px";
+		box.style.height = (s[1] * scale) + "px";
+		if (actualSize && center) {
+			stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2;
+			stage.scrollTop = (stage.scrollHeight - stage.clientHeight) / 2;
+		}
 	}
+	$("sizePreset").addEventListener("change", function () {
+		sizeTouched = !!this.value;
+		size = sizeTouched ? this.value.split("x").map(Number) : [0, 0];
+		update();
+	});
 	["w", "h"].forEach(function (k, i) {
 		$(k).addEventListener("change", function () { $(k).value = currentSize()[i]; });
 		$(k).addEventListener("input", function () {
@@ -659,8 +764,17 @@ document.addEventListener("DOMContentLoaded", function () {
 
 	var timer;
 	function update(now) {
-		var query = SSO.buildQuery(def, cfg) + (extra.toString() ? "&" + extra.toString() : "");
+		if (window.SSNSound) SSNSound.stopListen();
+		// Keep the upload available in the form, but out of shared links when another picture is selected.
+		var settings = cfg;
+		if (cfg.picture != null && cfg.picture !== "custom" && cfg.image) {
+			settings = Object.assign({}, cfg, { image: "" });
+		}
+		var query = SSO.buildQuery(def, settings) + (extra.toString() ? "&" + extra.toString() : "");
 		var s = currentSize();
+		var preset = $("sizePreset");
+		preset.value = sizeTouched ? s.join("x") : "";
+		if (preset.selectedIndex < 0) { preset.value = "custom"; }
 		if (document.activeElement !== $("w")) { $("w").value = s[0]; }
 		if (document.activeElement !== $("h")) { $("h").value = s[1]; }
 		var trigger = SSO.alertFor(def, cfg), displayQuery = query;
@@ -700,6 +814,21 @@ document.addEventListener("DOMContentLoaded", function () {
 			var hidden = document.createElement("span");
 			hidden.innerHTML = " Your session ID is hidden in the link above. <b>Copy link</b> copies the working link.";
 			$("hint").appendChild(hidden);
+		}
+		if (def.heartGame) {
+			var tip = !String(cfg.session || "").trim() ? " Enter your SSN session ID for live events." : "";
+			if (cfg.count === "youtube" || cfg.count === "tiktok") tip += " Enable Send platform like totals." + (cfg.firstTotal ? " Includes the first reading." : " The first reading sets the starting point.");
+			else if (cfg.count === "follows" || cfg.count === "subs") tip += " Keep alert events enabled for the dock.";
+			else if (cfg.count !== "support" && cfg.source === "ebay") tip += " eBay Live sends visible heart animations. Use Likes and hearts or Heart reactions only. Counts can differ from the site total.";
+			else if (cfg.count !== "support" && cfg.source === "zoom") tip += " For Zoom, count likes and all emoji reactions.";
+			else if (["hearts", "thumbs", "stars", "specific"].indexOf(cfg.count) !== -1) tip += " Requires the source to identify the reaction. To rename ordinary likes, use Show as.";
+			if (def.id === "prizeladder") {
+				var steps = SSO.prizeSteps(cfg.steps);
+				if (!steps.length || steps.length !== SSO.lines(cfg.steps).length) tip += " Enter up to six different targets with rewards, one per line. Try 10K Penny drop.";
+			}
+			$("hint").appendChild(document.createTextNode(tip));
+			var tests = { support: "gift", follows: "follow", subs: "subscription", reactions: "reaction", specific: "reaction", thumbs: "thumbs up", hearts: "heart", stars: "star" };
+			$("heart-test").textContent = "Test " + (tests[cfg.count] || "like");
 		}
 		if (def.id === "seasonalvisitor") {
 			var chatLink = document.createElement("a");
@@ -778,6 +907,27 @@ document.addEventListener("DOMContentLoaded", function () {
 		if (this.value) { sendObs(this.value, this.options[this.selectedIndex].text); }
 		this.value = "";
 	});
+	if (def.heartGame) {
+		var heartTools = document.querySelector(".obs-test");
+		heartTools.title = "Preview only";
+		heartTools.textContent = "";
+		var goals = { heartleague: "New leader", crittercup: "Win race", dragonhatch: "Hatch", pegparty: "Level up", velvetreveal: "Reveal",
+			heartreef: "Crown fish", orbitrush: "Reach orbit", daredrop: "Draw dare", snackstack: "Serve", pandaclimb: "Reach top", moonlitgate: "Unlock", crownrush: "Take crown",
+			pennyrain: "Drop coin", prizeladder: "Next reward", luckylines: "Win round", sparksprint: "Full charge" };
+		var buttons = [["test", "Test like"], ["burst", "Burst"], ["finish", goals[def.id] || "Reach goal"], ["reset", "Reset"]];
+		if (def.id === "honeyjar") buttons.splice(3, 0, ["timeout", "Time up"]);
+		buttons.forEach(function (item) {
+			var button = document.createElement("button");
+			button.id = "heart-" + item[0];
+			button.className = "btn small";
+			button.type = "button";
+			button.textContent = item[1];
+			button.addEventListener("click", function () {
+				$("preview").contentWindow.postMessage({ ssoHeartSample: item[0] }, location.protocol === "file:" ? "*" : location.origin);
+			});
+			heartTools.appendChild(button);
+		});
+	}
 	if (def.id === "clover" || def.id === "givingtree" || def.keepsakeSamples) {
 		var treeSample = def.id === "givingtree", sampleId = def.keepsakeSamples ? "keepsake-sample" : treeSample ? "tree-sample" : "clover-sample";
 		var tryReward = document.querySelector(".obs-test");
@@ -989,7 +1139,7 @@ document.addEventListener("DOMContentLoaded", function () {
 	if (still) {
 		document.body.className += " studio-still";
 		$("sizeGrp").style.display = "none";
-		$("replay").style.display = "none";
+		$("replay").parentNode.style.display = "none";
 		document.querySelector(".obs-test").style.display = "none";
 		$("url").parentNode.style.display = "none";
 		stillWarn = document.createElement("div");

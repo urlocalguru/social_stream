@@ -28,6 +28,7 @@ This overlay creates a particle-based floating message system with:
 <script src="../shared/utils/chatBadges.js"></script>
 <link rel="stylesheet" href="../shared/utils/chatBadges.css">
 <script type="text/javascript" src="../js/local-server-url.js"></script>
+<script src="../shared/utils/chatOverlayFilters.js"></script>
 <script type="text/javascript" src="../js/transport-dedupe.js"></script>
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -199,8 +200,7 @@ body {
     color: #ffffff;
     font-size: 1.1em;
     font-weight: 600;
-    max-width: 200px;
-    overflow: hidden;
+    overflow-wrap: anywhere;
     text-shadow: 0 2px 10px rgba(255, 255, 255, 0.3);
     animation: name-shimmer 4s ease-in-out infinite;
 }
@@ -251,7 +251,16 @@ body {
     50% { transform: scale(1.05); }
 }
 
+.message-text-meta > div:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 4px;
+}
+.name-bg:not(:last-child) { max-width: calc(100% - 32px); }
 .name-bg {
+    max-width: calc(100% - 8px);
+    box-sizing: border-box;
     background: rgba(255, 255, 255, 0.1);
     backdrop-filter: blur(10px);
     padding: 6px 12px;
@@ -722,6 +731,7 @@ body {
         if (isDuplicateTransportDelivery(data, source)) {
             return;
         }
+        if (window.SSNChatFilters && SSNChatFilters.hides(data)) { return; }
         if (hideBots && data.bot) { return; }
         if (!data.chatname && !data.chatmessage && !data.hasDonation && !data.donation && !data.contentimg){
             return;

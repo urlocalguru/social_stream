@@ -1,5 +1,202 @@
 // popup.js
 
+// Populate before the ordinary popup settings bindings run, including saved voice selection.
+function setupCompactTtsVoices() {
+    const voices = window.SSNCompactVoices;
+    if (!voices) return;
+    ['', '2', '10', '18'].forEach(suffix => {
+        const anchor = document.getElementById('kittenTTS' + suffix);
+        document.querySelector('select[data-optionparam' + (suffix || '1') + '="kittenmodel"]')?.addEventListener('change', () => {
+            showCompactTtsVoices(document.getElementById('ttsProvider' + suffix).value, suffix);
+        });
+        const piper = document.getElementById('piperVoiceSelect' + suffix);
+        if (piper) {
+            for (const [id, [name, , size]] of Object.entries(window.SSNPiperVoices || {})) {
+                const option = new Option(name + ' - Medium', id);
+                option.title = size + ' MB on first use. Runs on CPU.';
+                piper.add(option);
+            }
+            piper.addEventListener('change', () => {
+                showCompactTtsVoices(document.getElementById('ttsProvider' + suffix).value, suffix);
+            });
+        }
+        if (!anchor) return;
+        const live = document.getElementById('ttsLive' + suffix);
+        if (live) {
+            const advanced = document.createElement('details');
+            advanced.id = 'ttsAdvanced' + suffix;
+            const summary = document.createElement('summary');
+            summary.textContent = 'Advanced speech';
+            advanced.append(summary);
+            for (const [key, text, tip] of [
+                ['Adaptive', 'Adaptive speed', 'Group short sentences when generation falls behind. Keeps full quality and playback speed.'],
+                ['Expressive', 'Reactions', 'Use Supertonic laughter, sighs, breaths and emphatic punctuation.'],
+                ['Diagnostics', 'Show diagnostics', 'Show speech timing, queue and cache on this page. In SSApp this also shares NVIDIA load with this session.'],
+                ['LearnPhrases', 'Learn phrases', 'Save audio of short chat phrases heard three times on the generating device for up to 7 days.']
+            ]) {
+                const row = document.createElement('div');
+                row.className = 'popup-toggle-row';
+                row.title = tip;
+                const toggle = document.createElement('label');
+                toggle.className = 'switch';
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.id = 'tts' + key + suffix;
+                input.setAttribute('data-param' + (suffix || '1'), 'tts' + key.toLowerCase());
+                input.setAttribute('aria-label', text);
+                const slider = document.createElement('span');
+                slider.className = 'slider round';
+                toggle.append(input, slider);
+                const label = document.createElement('label');
+                label.htmlFor = input.id;
+                label.textContent = text;
+                row.append(toggle, label);
+                advanced.append(row);
+            }
+            if (window.ninjafy || window.electronApi) {
+                const clear = document.createElement('button');
+                clear.type = 'button';
+                clear.className = 'secondary-button';
+                clear.textContent = 'Clear saved speech in SSApp';
+                clear.onclick = async () => {
+                    try {
+                        await import('./shared/tts/neural-client.js');
+                        await window.SSNNeuralTTS.clearPhrases();
+                        clear.textContent = 'Saved speech cleared';
+                    } catch (_) { clear.textContent = 'Could not clear saved speech'; }
+                };
+                advanced.append(clear);
+            }
+            live.append(advanced);
+        }
+        Object.keys(voices).forEach(provider => {
+            const section = document.createElement('div');
+            section.id = provider + 'TTS' + suffix;
+            section.className = 'tts-provider-options options_group hidden';
+            const field = document.createElement('div');
+            field.className = 'textInputContainer';
+            const label = document.createElement('label');
+            const select = document.createElement('select');
+            select.id = provider + 'VoiceSelect' + suffix;
+            select.className = 'textInput popup-reviewed-control';
+            select.setAttribute('data-optionparam' + (suffix || '1'), provider + 'voice');
+            select.title = 'Downloads the selected model and voice on first use.';
+            label.htmlFor = select.id;
+            label.setAttribute('data-translate', 'tts-voice');
+            label.textContent = 'Voice';
+            Object.keys(voices[provider]).forEach(key => select.add(new Option(voices[provider][key][0], key)));
+            if (provider === 'supertonic') {
+                const setting = (key, name, choices) => {
+                    const group = document.createElement('div');
+                    group.className = field.className;
+                    const title = document.createElement('label');
+                    const menu = document.createElement('select');
+                    menu.id = provider + key + suffix;
+                    menu.className = select.className;
+                    menu.setAttribute('data-optionparam' + (suffix || '1'), provider + key.toLowerCase());
+                    title.htmlFor = menu.id;
+                    title.textContent = name;
+                    if (key === 'Lang') menu.title = 'Auto detects each message and can download a local fallback voice on first use.';
+                    for (const [id, text] of Object.entries(choices)) menu.add(new Option(text, id));
+                    group.append(title, menu);
+                    section.appendChild(group);
+                };
+                setting('Lang', 'Language', { na: 'Mixed languages', auto: 'Auto + local fallback', ...window.SSNSupertonicLanguages });
+                setting('Device', 'Device', { auto: 'Automatic', webgpu: 'GPU (WebGPU)', wasm: 'CPU' });
+            }
+            field.append(label, select);
+            section.appendChild(field);
+            anchor.before(section);
+        });
+    });
+}
+
+async function showSupertonicTerms(suffix) {
+    const select = document.getElementById('ttsProvider' + suffix);
+    if (!select || window.location.protocol === 'moz-extension:') return;
+    if (!window.SSNNeuralTTS) await import('./shared/tts/neural-client.js');
+    const client = window.SSNNeuralTTS;
+    if (select.value !== 'supertonic' || client.supertonicAccepted() || document.getElementById('supertonicTerms' + suffix)) return;
+    const notice = client.supertonicNotice('Accept license', () => {
+        document.querySelectorAll('[id^="supertonicTerms"]').forEach(item => item.remove());
+        document.getElementById('supertonicLang' + suffix)?.focus();
+    });
+    notice.id = 'supertonicTerms' + suffix;
+    notice.className = 'tts-provider-help';
+    notice.querySelector('button').className = 'popup-secondary-button';
+    select.after(notice);
+}
+
+function showCompactTtsVoices(provider, suffix) {
+    const guide = document.querySelector('#ttsProvider' + suffix + 'Help a[href*="local-tts.html"]');
+    if (guide) guide.hash = provider === 'supertonic' ? 'supertonic' : 'compare';
+    if (provider === 'supertonic') showSupertonicTerms(suffix).catch(error => console.error('[TTS]', error));
+    else document.getElementById('supertonicTerms' + suffix)?.remove();
+    const worker = !!window.SSNCompactVoices?.[provider] || provider === 'kokoro' ||
+        (provider === 'piper' && !!window.SSNPiperVoices?.[document.getElementById('piperVoiceSelect' + suffix)?.value]) ||
+        (provider === 'kitten' && ['nano', 'micro', 'mini'].includes(document.querySelector('select[data-optionparam' + (suffix || '1') + '="kittenmodel"]')?.value));
+    const queue = worker || ['piper', 'espeak', 'edge', 'kitten'].includes(provider);
+    document.getElementById('ttsLive' + suffix)?.classList.toggle('hidden', !queue);
+    document.getElementById('ttsWarm' + suffix)?.classList.toggle('hidden', !worker);
+    document.getElementById('ttsAdvanced' + suffix)?.classList.toggle('hidden', !worker);
+    for (const name of ['Adaptive', 'Expressive']) {
+        document.getElementById('tts' + name + suffix)?.closest('.popup-toggle-row')?.classList.toggle('hidden', provider !== 'supertonic');
+    }
+    document.getElementById('ttsSavePhrasesOption' + suffix)?.classList.toggle('hidden', !worker);
+    document.getElementById('ttsHostOption' + suffix)?.classList.toggle('hidden', !worker || !(window.ninjafy || window.electronApi));
+    Object.keys(window.SSNCompactVoices || {}).forEach(key => {
+        document.getElementById(key + 'TTS' + suffix)?.classList.toggle('hidden', key !== provider);
+    });
+}
+
+setupCompactTtsVoices();
+
+// Use the gallery's fields, with a separate saved setting for each game that uses time, goal, etc.
+function setupGameOptions() {
+	const group = document.querySelector('#games-options-wrapper .options_group.games');
+	if (!group || !window.SSNGamesCatalog) return;
+	window.SSNGamesCatalog.forEach(function(game) {
+		if (!game.options) return;
+		const section = document.createElement('div');
+		section.className = 'game-config-section';
+		section.id = game.id + '-config';
+		section.style.display = 'none';
+		game.options.forEach(function([key, text, fallback, min, max, step]) {
+			const row = document.createElement('div');
+			row.className = 'textInputContainer';
+			const label = document.createElement('label');
+			label.textContent = text;
+			const choices = typeof fallback === 'object';
+			const field = document.createElement(choices ? 'select' : 'input');
+			field.className = 'textInput';
+			field.id = label.htmlFor = game.id + '-' + key;
+			field.dataset.optionparam20 = field.id;
+			field.dataset.gameParam = key;
+			if (choices) {
+				Object.keys(fallback).forEach(value => field.add(new Option(fallback[value], value)));
+			} else {
+				field.type = 'number';
+				field.min = min;
+				field.max = max;
+				field.placeholder = fallback;
+				if (step) field.step = step;
+			}
+			row.append(label, field);
+			section.appendChild(row);
+		});
+		group.appendChild(section);
+	});
+}
+setupGameOptions();
+
+document.querySelectorAll("select[data-overlay-fonts]").forEach(function (select) {
+    const picks = select.id === "captions-font-family" || select.id === "poll-font-family"
+        ? ["Atkinson Hyperlegible", "Open Sans", "Roboto"]
+        : ["Nunito", "Poppins", "Merienda"];
+    if (window.populateOverlayFonts) populateOverlayFonts(select, picks);
+});
+
+
 function normalizePopupTranslationLanguage(lang) {
 	if (!lang || typeof lang !== "string") return "";
 	const trimmed = lang.trim();
@@ -193,6 +390,7 @@ var urlParams = new URLSearchParams(window.location.search);
 const devmode = urlParams.has("devmode");
 var sourcemode = getSourceModeBase(urlParams.get("sourcemode")) || false;
 var ssapp = false;
+if (window.SSNLinkPrivacy) SSNLinkPrivacy.install();
 
 if (urlParams.has("ssapp")) {
 	ssapp = true;
@@ -341,15 +539,22 @@ if (document.readyState === "complete" || document.readyState === "interactive")
 // Function to open Event Flow Editor
 function openEventFlowEditor() {
     if (ssapp) {
-        // In ssapp context, the remote actions/index.html is disconnected from the local context
-        // Try to tell ssapp to switch to the editor view via postMessage
+        // Older desktop builds may acknowledge the request without opening the editor.
+        function onEditorOpened(event) {
+            if (event.source !== window.parent || !event.data || event.data.action !== 'switchToEventFlowEditorAck' || !event.data.opened) return;
+            clearTimeout(fallback);
+            window.removeEventListener('message', onEditorOpened);
+        }
+        const fallback = setTimeout(function() {
+            window.removeEventListener('message', onEditorOpened);
+            alert('In the desktop app, use the 🪤 Event Flow Editor option in the navigation menu.');
+        }, 1000);
+        window.addEventListener('message', onEditorOpened);
         try {
             window.parent.postMessage({ action: 'switchToEventFlowEditor' }, '*');
         } catch (e) {
             console.warn('Could not send postMessage to parent:', e);
         }
-        // Also show message for older ssapp versions that don't have the listener yet
-        alert('In the desktop app, use the 🪤 Event Flow Editor option in the navigation menu.');
         return;
     }
     if (location.protocol === 'chrome-extension:' || location.protocol === 'moz-extension:') {
@@ -484,12 +689,12 @@ function handleSpotifyAuthResultFromBackground(result) {
 			if (result?.manualAuthUrl && result.waitingForManualCallback) {
 				manualLinkContainer.style.display = 'block';
 				if (manualLinkField) {
-					manualLinkField.value = result.manualAuthUrl;
+					SSNLinkPrivacy.set(manualLinkField, result.manualAuthUrl);
 				}
 			} else {
 				manualLinkContainer.style.display = 'none';
 				if (manualLinkField) {
-					manualLinkField.value = '';
+					if (window.SSNLinkPrivacy) SSNLinkPrivacy.set(manualLinkField, '');
 				}
 			}
 		}
@@ -526,7 +731,7 @@ function handleSpotifyAuthResultFromBackground(result) {
 			manualLinkContainer.style.display = 'none';
 		}
 		if (manualLinkField) {
-			manualLinkField.value = '';
+			if (window.SSNLinkPrivacy) SSNLinkPrivacy.set(manualLinkField, '');
 		}
 		console.log('Spotify connected successfully.');
         if (result?.warning) {
@@ -1343,6 +1548,7 @@ function applyImportedGeneratedLink(targetId, parsedUrl) {
 	}
 
 	setGeneratedLink(targetElement, parsedUrl.href);
+	if (targetId === 'hypemeter') syncStylePreview(document.getElementById('hype-display-style'));
 	if (targetId === 'multialerts') syncMultiAlertsPreview();
 	if (targetId === 'reactions') syncReactionStylePreview();
 	if (targetId === "dock") {
@@ -1384,7 +1590,7 @@ function openEditGeneratedLinkDialog(targetId, forGoalCommand = false) {
 	if (forGoalCommand) note.textContent = "Loading this link replaces the current Tip Jar settings in this popup.";
 
 	var input = document.createElement("input");
-	input.type = "text";
+	input.type = "password";
 	input.className = "arc-input";
 	input.placeholder = "https://socialstream.ninja/" + config.path + "?session=...";
 	input.autocomplete = "off";
@@ -1424,6 +1630,7 @@ function openEditGeneratedLinkDialog(targetId, forGoalCommand = false) {
 				throw new Error("That goal belongs to a different session. Load a goal from this session.");
 			}
 			var loadedControlCount = applyImportedGeneratedLink(targetId, parsedUrl);
+			if (targetId === "dock") updateFirstTimerUiState();
 			closeDialog();
 			if (forGoalCommand) {
 				const feedback = document.getElementById("tipjar-command-feedback");
@@ -1464,6 +1671,13 @@ function openEditGeneratedLinkDialog(targetId, forGoalCommand = false) {
 		}
 	});
 
+	if (window.SSNLinkPrivacy) {
+		var reveal = document.createElement("button");
+		reveal.type = "button";
+		reveal.className = "arc-button arc-cancel-button";
+		SSNLinkPrivacy.setupRevealButton(input, reveal);
+		buttonContainer.appendChild(reveal);
+	}
 	buttonContainer.appendChild(cancelButton);
 	buttonContainer.appendChild(loadButton);
 	dialog.appendChild(title);
@@ -1492,6 +1706,8 @@ function getTranslation(key, value=false){
 }
 function translatePopupAttribute(ele, attribute, values) {
 	if (!ele[attribute]) return;
+	// A game's numeric default (e.g. 25) can also be an unrelated translation key (2.5).
+	if (attribute === "placeholder" && (ele.dataset.gameParam || ele.id === "grandprix-goal") && isFinite(ele.placeholder)) return;
 	var saved = ele._popupTranslationAttributes || (ele._popupTranslationAttributes = {});
 	var item = saved[attribute];
 	if (!item || ele[attribute] !== item.value) {
@@ -1927,12 +2143,17 @@ function addUsername(username, type='blacklistusers') {
   if (!input) return;
   
   const usernames = input.value.split(',').map(u => u.trim()).filter(u => u);
-  let sourceType = document.getElementById(`new${type}Type`).value.toLowerCase().trim();
+  const sourceInput = document.getElementById(`new${type}Type`);
+  let sourceType = readSourcePicker(sourceInput);
+  if (sourceType === null) return;
+  sourceType = sourceType.toLowerCase();
   
   if (sourceType == "youtubeshorts"){
 	sourceType = "youtube";
   }
   
+  resetSourcePicker(sourceInput);
+  document.getElementById(`new${type}`).value = '';
   const newEntry = sourceType ? `${username}:${sourceType}` : username;
   
   if (!usernames.some(entry => entry.toLowerCase() === newEntry.toLowerCase())) {
@@ -2029,10 +2250,12 @@ function addUserDisplayAlias() {
   const identifierInput = document.getElementById('newUserDisplayAliasIdentifier');
   const displayNameInput = document.getElementById('newUserDisplayAliasDisplayName');
   const sourceInput = document.getElementById('newUserDisplayAliasType');
+  const sourceType = readSourcePicker(sourceInput);
+  if (sourceType === null) return;
   const entry = normalizeUserDisplayAliasEntry({
     identifier: identifierInput?.value,
     displayName: displayNameInput?.value,
-    type: sourceInput?.value
+    type: sourceType
   });
   if (!entry) return;
 
@@ -2047,7 +2270,7 @@ function addUserDisplayAlias() {
 
   identifierInput.value = '';
   displayNameInput.value = '';
-  sourceInput.value = '';
+  resetSourcePicker(sourceInput);
   updateUserDisplayAliasesList();
   saveUserDisplayAliases();
 }
@@ -2512,58 +2735,6 @@ function setupBlockedWordsInput() {
     updateBlockedWordsList();
 }
 
-// Function to setup source selection for a given input
-function setupSourceSelection(inputId, isSettingBased = false) {
-    const input = isSettingBased ? 
-        document.querySelector(`[data-textsetting="${inputId}"]`) : 
-        document.getElementById(inputId);
-    
-    if (!input) return;
-    
-    const container = input.closest('.textInputContainer');
-    if (!container || container.querySelector('.source-list-container')) return; // Already setup
-    
-    input.classList.add('hidden');
-    
-    const listContainer = document.createElement('div');
-    listContainer.className = 'source-list-container';
-    listContainer.id = `${inputId}List`;
-    
-    const addContainer = document.createElement('div');
-    addContainer.className = 'add-source-container';
-    
-    addContainer.innerHTML = `
-        <input type="text" id="new${inputId}Type" placeholder="Source type" list="popupSourceTypesList">
-        <button id="add${inputId}">Add</button>
-    `;
-    
-    container.parentNode.classList.add("isolate");
-    container.parentNode.insertBefore(listContainer, container.nextSibling);
-    container.parentNode.insertBefore(addContainer, listContainer.nextSibling);
-    
-    setupLazySourceInput(document.getElementById(`new${inputId}Type`));
-
-    // Add event listeners
-    listContainer.addEventListener('click', (e) => {
-        if (e.target.classList.contains('remove-source')) {
-            removeSourceType(e.target.dataset.sourceType, inputId);
-        }
-    });
-    
-    document.getElementById(`add${inputId}`).addEventListener('click', () => {
-        const selectInput = document.getElementById(`new${inputId}Type`);
-        const sourceType = selectInput.value.trim();
-        if (sourceType) {
-            addSourceType(sourceType, inputId);
-            selectInput.value = '';
-        }
-    });
-    
-    // Update the list with existing values
-    updateSourceTypeList(inputId);
-}
-
-// A list of sources picked from a dropdown and shown as icon tags. Used by every input named in sourceSelectTagInputs.
 function setupSourceSelectTags(inputId) {
     const input = document.getElementById(inputId);
     if (!input) return;
@@ -2591,9 +2762,11 @@ function setupSourceSelectTags(inputId) {
     container.parentNode.insertBefore(addContainer, listContainer.nextSibling);
 
     const select = document.getElementById(`new${inputId}Type`);
-    miniTranslate(addContainer);
-    if (inputId === "captionstargets") container.querySelector("label").htmlFor = select.id;
-    setupLazySourceSelect(select, true);
+    container.classList.add("tag-input-container");
+    const label = container.querySelector("label");
+    if (label) label.htmlFor = select.id;
+    const allowCustom = sourceTypes.includes(inputId) || inputId.startsWith("botReplyMessageSource");
+    setupSourcePicker(select, allowCustom, label || document.getElementById(inputId + "Label"));
 
     listContainer.addEventListener('click', function(event) {
         if (event.target.classList.contains('remove-source')) {
@@ -2602,10 +2775,10 @@ function setupSourceSelectTags(inputId) {
     });
 
     document.getElementById(`add${inputId}`).addEventListener('click', function() {
-        const sourceType = select.value.trim();
+        const sourceType = readSourcePicker(select);
         if (sourceType) {
             addSourceType(sourceType, inputId);
-            select.value = '';
+            resetSourcePicker(select);
         }
     });
 
@@ -2842,7 +3015,7 @@ function refreshCaptionLanguageLabels() {
     if (document.body.classList.contains('hidelinks')) {
         ['captions', 'captionsoverlay'].forEach(function(id) {
             const link = document.getElementById(id + 'link');
-            if (link) link.textContent = hiddenLinkText(id);
+            if (link) displayPopupLink(link, document.getElementById(id).raw);
         });
     }
     ['captionsLanguage', 'captionsLanguageTo', 'captionsOverlayLanguage'].forEach(function(id) {
@@ -3141,8 +3314,8 @@ const eventTemplates = {
           <input type="number" id="botReplyMessageTimeout${id}" class="textInput" min="0" autocomplete="off" placeholder="Timeout needed between responses" data-numbersetting="botReplyMessageTimeout${id}">
           <label for="botReplyMessageTimeout${id}">Trigger timeout (ms)</label>
         </div>
-        <div class="textInputContainer" style="width: 235px" title="If a source is provided, limit the response to this source. Comma-separated">
-          <input type="text" id="botReplyMessageSource${id}" class="textInput" min="0" autocomplete="off" placeholder="ie: youtube,twitch (comma separated)" data-textsetting="botReplyMessageSource${id}">
+        <div class="textInputContainer" style="width: 235px">
+          <input type="text" id="botReplyMessageSource${id}" class="textInput" min="0" autocomplete="off" data-textsetting="botReplyMessageSource${id}">
           <label for="botReplyMessageSource${id}">Limit to specific sites</label>
         </div>
       </div>
@@ -3171,7 +3344,7 @@ const eventTemplates = {
           <label for="chatcommand${id}">Chat Command(s)</label>
         </div>
         <div class="textInputContainer" style="width: 235px">
-          <input type="text" id="chatwebhook${id}" class="textInput" autocomplete="off" placeholder="Provide full URL" data-textsetting="chatwebhook${id}">
+          <input type="password" data-private-copy id="chatwebhook${id}" class="textInput" autocomplete="off" placeholder="Provide full URL" data-textsetting="chatwebhook${id}">
           <label for="chatwebhook${id}">Webhook URL</label>
         </div>
         <div class="textInputContainer" style="width: 235px">
@@ -3190,7 +3363,7 @@ const eventTemplates = {
     return `
     <div class="event-container">
       <div class="textInputContainer" style="width: 235px">
-        <input type="text" id="${inputId}" class="textInput" autocomplete="off" placeholder="https://thirdparty.com/api" data-textsetting="${settingKey}">
+        <input type="password" data-private-copy id="${inputId}" class="textInput" autocomplete="off" placeholder="https://thirdparty.com/api" data-textsetting="${settingKey}">
         <label for="${inputId}">Webhook URL</label>
       </div>
     </div>
@@ -3414,7 +3587,7 @@ function initializeTabSystem(containerId, eventType, existingEventIds = [], resp
 		  if (settingKey && response.settings[settingKey]) {
 			if (input.type === 'checkbox') {
 			  input.checked = response.settings[settingKey]?.setting || false;
-			} else if (input.type === 'text' || input.type === 'number') {
+			} else if (input.type === 'text' || input.type === 'password' || input.type === 'number') {
 			  input.value = response.settings[settingKey]?.textsetting || response.settings[settingKey]?.numbersetting || '';
 			} else if (input.tagName === 'SELECT') {
 				
@@ -3466,6 +3639,7 @@ function initializeTabSystem(containerId, eventType, existingEventIds = [], resp
 
 	  contentContainer.appendChild(tabContent);
 	  initializeInputHandlers(tabContent);
+	  if (eventType === 'botReply') setupSourceSelectTags(`botReplyMessageSource${tabId}`);
 	  return { button: tabButton, content: tabContent };
 	}
 
@@ -3584,7 +3758,7 @@ function initializeTabSystem(containerId, eventType, existingEventIds = [], resp
 }
 
 const sourceTypes = ['relaytargets','eventsSources','ttssources'];
-const sourceSelectTagInputs = ['hideViewerCountSources', 'captionstargets', 'hideeventsfrom'];
+const sourceSelectTagInputs = sourceTypes.concat(['hideViewerCountSources', 'captionstargets', 'hideeventsfrom']);
 const commaTagInputs = ['questionKeywords', 'filtercommandscustomwords', 'bottriggerwords', 'filterevents', 'dockfilterevents', 'featuredfilterevents', 'exactblockedmessages'];
 const userTypes = ['botnamesext', 'modnamesext', 'viplistusers', 'adminnames', 'hostnamesext', 'blacklistusers', 'whitelistusers', 'filterfeaturedusers'];
 // These are canonical payload types that cannot be inferred reliably from a
@@ -3620,11 +3794,11 @@ const sourceTypeAliases = {
 const retiredSourceTypes = new Set(['dlive']);
 const sourcesList = new Set(additionalSourceTypes);
 var sortedSourcesListCache = null;
-var popupSourceDatalistLoaded = false;
 var sourcesManifestLoaded = false;
 
 function formatSourceLabel(source) {
     source = String(source || "");
+    if (source === "ftjmedia") return "FTJ Media";
     return source ? source.charAt(0).toUpperCase() + source.slice(1) : "";
 }
 
@@ -3654,6 +3828,7 @@ function loadSourcesListFromRuntimeManifest() {
 function appendSourceOptions(select) {
     if (!select || select.dataset.sourceOptionsLoaded === "true") return;
     const currentValue = select.value;
+    const custom = select.querySelector('option[value="__custom__"]');
     const existingValues = new Set();
     for (let i = 0; i < select.options.length; i++) {
         existingValues.add(select.options[i].value);
@@ -3663,7 +3838,7 @@ function appendSourceOptions(select) {
         const option = document.createElement('option');
         option.value = source;
         option.textContent = formatSourceLabel(source);
-        select.appendChild(option);
+        select.insertBefore(option, custom);
     });
     if (currentValue) {
         select.value = currentValue;
@@ -3672,27 +3847,6 @@ function appendSourceOptions(select) {
     // leave the select open for a retry so a late manifest load completes it.
     select.dataset.sourceOptionsLoaded = sourcesManifestLoaded ? "true" : "partial";
     if (sourcesManifestLoaded && visibleSourceSelects) visibleSourceSelects.unobserve(select);
-}
-
-function populateSourceDatalist() {
-    const datalist = document.getElementById("popupSourceTypesList") || (function() {
-        const list = document.createElement("datalist");
-        list.id = "popupSourceTypesList";
-        document.body.appendChild(list);
-        return list;
-    })();
-
-    if (popupSourceDatalistLoaded) return datalist;
-
-    datalist.innerHTML = "";
-    getSortedSourcesList().forEach(source => {
-        const option = document.createElement("option");
-        option.value = source;
-        option.label = formatSourceLabel(source);
-        datalist.appendChild(option);
-    });
-    popupSourceDatalistLoaded = true;
-    return datalist;
 }
 
 var pendingSourcesList;
@@ -3736,19 +3890,54 @@ function setupLazySourceSelect(select, loadWhenVisible) {
     select.addEventListener("keydown", load);
 }
 
-function setupLazySourceInput(input) {
-    if (!input || input.dataset.lazySourceInput === "true") return;
-    input.dataset.lazySourceInput = "true";
-    input.setAttribute("list", "popupSourceTypesList");
-    const load = function() {
-        ensureLazySourcesLoaded(function() {
-            populateSourceDatalist();
+// A native select also works in SSApp, where text input suggestions do not open.
+// Keep manual entry for pickers that previously accepted arbitrary source IDs.
+function setupSourcePicker(select, allowCustom, label) {
+    if (allowCustom) {
+        const custom = new Option('Custom', '__custom__');
+        custom.dataset.translate = 'custom';
+        select.add(custom);
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.id = select.id + 'Custom';
+        input.placeholder = 'Source type';
+        input.autocomplete = 'off';
+        input.hidden = true;
+        select.after(input);
+        select.addEventListener('change', function() {
+            input.hidden = !custom.selected;
+            if (custom.selected) input.focus();
+            else input.value = '';
         });
-    };
-    input.addEventListener("focus", load);
-    input.addEventListener("mousedown", load);
-    input.addEventListener("touchstart", load);
-    input.addEventListener("keydown", load);
+    }
+    miniTranslate(select.parentElement);
+    if (label && label.control !== select) {
+        if (!label.id) label.id = select.id + 'Label';
+        select.setAttribute('aria-labelledby', label.id);
+    }
+    setupLazySourceSelect(select, true);
+}
+
+function readSourcePicker(select) {
+    if (select.value !== '__custom__') return select.value;
+    const input = document.getElementById(select.id + 'Custom');
+    const value = input.value.trim();
+    if (!value) {
+        // An empty custom source must not turn a user rule into an all-source rule.
+        input.focus();
+        return null;
+    }
+    return value;
+}
+
+function resetSourcePicker(select) {
+    if (select.value === '__custom__') {
+        const input = document.getElementById(select.id + 'Custom');
+        input.value = '';
+        input.hidden = true;
+    }
+    select.value = '';
 }
 
 // The alert types share these built-in presets. Imported extra options belong only to their own picker.
@@ -3865,7 +4054,6 @@ function collectSourcesFromManifest(manifestData) {
     }
     if (added) {
         sortedSourcesListCache = null;
-        popupSourceDatalistLoaded = false;
     }
     return added;
 }
@@ -4125,7 +4313,7 @@ function getAiOverlayPasswordParam(response) {
   return password;
 }
 
-function updateAiOverlayGeneratedLinks(hideLinks, baseURL, streamID, password, versionParam = "") {
+function updateAiOverlayGeneratedLinks(baseURL, streamID, password, versionParam = "") {
   const label = getAiOverlayControlValue("aiOverlayLabel", "cohost-overlay");
   const name = getAiOverlayControlValue("aiOverlayName", "");
   const avatar = getAiOverlayControlValue("aiOverlayAvatar", "");
@@ -4155,10 +4343,7 @@ function updateAiOverlayGeneratedLinks(hideLinks, baseURL, streamID, password, v
   const overlayElement = document.getElementById("aioverlay");
   const overlayLink = document.getElementById("aioverlaylink");
   if (overlayElement) overlayElement.raw = overlayUrl;
-  if (overlayLink) {
-    overlayLink.href = overlayUrl;
-    overlayLink.innerText = hideLinks ? "Click to open link" : overlayUrl;
-  }
+  if (overlayLink) displayPopupLink(overlayLink, overlayUrl);
 
   const cohostElement = document.getElementById("cohost");
   const cohostLink = document.getElementById("cohostlink");
@@ -4167,8 +4352,7 @@ function updateAiOverlayGeneratedLinks(hideLinks, baseURL, streamID, password, v
     cohostUrl = updateURL("aioverlay=" + encodeURIComponent(label), cohostUrl);
     cohostElement.raw = cleanURL(cohostUrl);
     if (cohostLink) {
-      cohostLink.href = cohostElement.raw;
-      cohostLink.innerText = hideLinks ? "Click to open link" : getGeneratedLinkDisplayUrl(cohostElement, cohostElement.raw);
+      displayPopupLink(cohostLink, cohostElement.raw, getGeneratedLinkDisplayUrl(cohostElement, cohostElement.raw));
     }
   }
 }
@@ -4176,7 +4360,6 @@ function updateAiOverlayGeneratedLinks(hideLinks, baseURL, streamID, password, v
 function updateAiOverlayLinksFromCurrentState() {
   if (!lastResponse || !lastResponse.streamID) return;
   updateAiOverlayGeneratedLinks(
-    document.body.classList.contains("hidelinks"),
     baseURL,
     lastResponse.streamID,
     getAiOverlayPasswordParam(lastResponse),
@@ -4225,9 +4408,7 @@ const CHAT_OVERLAY_TEMPLATE_CONFIGS = {
   "themes/t3nk3y/index.html": "t3nk3y-overlay-config"
 };
 
-// Themes that support the shared common tweaks (hide bots, chroma key, font size,
-// font family). The compact themes carry their own richer section, so they are
-// intentionally excluded here (their section already covers these).
+// The compact themes have their own controls for hide bots, chroma key and font size.
 const CHAT_OVERLAY_COMMON_SUPPORT = new Set([
   "themes/overlay-neon-cyberpunk.html",
   "themes/overlay-particles.html",
@@ -4561,22 +4742,58 @@ function getGeneratedLinkDisplayUrl(element, url) {
   return value;
 }
 
+function updateLinkPrivacy(settings) {
+  const hide = document.querySelector('input[data-setting="hideyourlinks"]');
+  const show = document.getElementById("showsessiondetails");
+  if (settings) {
+    // Unchecked settings are omitted, including when switching profiles.
+    hide.checked = !!(settings.hideyourlinks && settings.hideyourlinks.setting);
+    if (show) show.checked = !!(settings.showsessiondetails && settings.showsessiondetails.setting === true);
+  }
+  const visible = !!(show && show.checked && !hide.checked);
+  if (show) show.disabled = hide.checked;
+  document.body.classList.toggle("hidelinks", hide.checked);
+  document.getElementById("sessionid").type = visible ? "text" : "password";
+  document.getElementById("sessionpassword").type = visible ? "text" : "password";
+  if (window.SSNLinkPrivacy) SSNLinkPrivacy.configure(hide.checked, visible);
+}
+
+function displayPopupLink(link, url, displayUrl) {
+  const hidden = hiddenLinkText(link.parentElement.id);
+  if (window.SSNLinkPrivacy) {
+    SSNLinkPrivacy.set(link, url, displayUrl, hidden);
+  } else {
+    // A missing asset must never turn a private URL into visible text.
+    link.href = url;
+    link.textContent = hidden;
+  }
+}
+
+function setPopupLaunchLink(link, url) {
+  if (window.SSNLinkPrivacy) SSNLinkPrivacy.launch(link, url);
+  else link.href = url;
+}
+
+function popupLaunchUrl(link) {
+  return window.SSNLinkPrivacy && SSNLinkPrivacy.url(link) || link.href;
+}
+
+function generatedAnchor(element) {
+  let link = element.querySelector("a");
+  if (!link) {
+    link = document.createElement("a");
+    link.target = "_blank";
+    link.id = element.id + "link";
+    element.textContent = "";
+    element.appendChild(link);
+  }
+  return link;
+}
+
 function setGeneratedLink(element, url) {
   if (!element) return;
   element.raw = cleanURL(url);
-
-  const linkId = element.id + "link";
-  let link = document.getElementById(linkId);
-  if (!link) {
-    link = element.querySelector("a");
-  }
-  if (!link) {
-    element.innerHTML = `<a target='_blank' id='${linkId}' href='${element.raw}'>${document.body.classList.contains("hidelinks") ? escapeHtml(hiddenLinkText(element.id)) : getGeneratedLinkDisplayUrl(element, element.raw)}</a>`;
-    return;
-  }
-
-  link.href = element.raw;
-  link.innerText = document.body.classList.contains("hidelinks") ? hiddenLinkText(element.id) : getGeneratedLinkDisplayUrl(element, element.raw);
+  displayPopupLink(generatedAnchor(element), element.raw, getGeneratedLinkDisplayUrl(element, element.raw));
 }
 
 function moveChatOverlayThemeOptions() {
@@ -4610,6 +4827,145 @@ function moveHypetrainOptionsIntoMetaSection() {
   }
 }
 
+function getChatOverlayFontPicks(path, look) {
+  const theme = look || path.split("/").pop().replace(".html", "");
+  switch (theme) {
+    case "overlay-typewriter": case "studio-thermal": case "studio-blueprint":
+    case "studio-switchboard": case "scene-platform": case "kinetic-phase":
+      return ["JetBrains Mono", "Roboto Mono", "Source Code Pro"];
+    case "arcade": case "pixel-impact": case "mecha-relay": case "overlay-neon-cyberpunk":
+    case "studio-ferro": case "kinetic-alloy": case "music": case "scene-solar":
+      return ["Space Grotesk", "Roboto Mono", "Rubik"];
+    case "overlay-ticker-news": case "horizontal": case "broadcast-strip": case "micro":
+    case "overlay-danmaku": case "studio-route":
+      return ["Roboto Condensed", "Oswald", "Lato"];
+    case "paper": case "overlay-credits": case "overlay-cards": case "moon-dial":
+    case "studio-theatre": case "studio-darkroom": case "studio-wayfarer":
+    case "studio-griffin": case "studio-moonvault": case "lunar":
+      return ["Lora", "Source Serif 4", "Merienda"];
+    case "cute": case "cats": case "cozy": case "spring": case "hearts":
+    case "scene-bakery": case "scene-canal": case "kinetic-timber": case "studio-jacquard":
+      return ["Merienda", "Nunito", "Quicksand"];
+    case "overlay-comic-pop": case "overlay-comic-classic": case "overlay-bubbles":
+    case "soda-pop": case "kinetic-paste": case "summer": case "scene-reef":
+      return ["Fredoka", "Comic Neue", "Merienda"];
+    case "compact-classic": case "vertical-chat": case "compact-clean": case "slate":
+      return ["Atkinson Hyperlegible", "Open Sans", "Roboto"];
+  }
+  if (theme.startsWith("art-")) return ["Merienda", "Fredoka", "Nunito"];
+  if (theme.startsWith("scene-") || path.includes("/Neutron/")) return ["Space Grotesk", "Montserrat", "Rubik"];
+  return ["Nunito", "Poppins", "Merienda"];
+}
+
+function syncChatOverlayFonts(path, look) {
+  const select = document.getElementById("chat-font-family");
+  const input = document.getElementById("chat-font-name");
+  const manual = document.getElementById("chat-font-custom");
+  const picks = getChatOverlayFontPicks(path, look);
+  if (window.populateOverlayFonts) populateOverlayFonts(select, picks);
+  if (!select.value && input.value) manual.selected = true;
+  input.parentElement.classList.toggle("hidden", !manual.selected);
+}
+
+function chatPageBackgrounds() {
+  var stored = document.getElementById("chat-page-backgrounds");
+  return ChatOverlayEditor.pageBackgrounds(stored.value);
+}
+
+function setChatPageBackground(path, value, save) {
+  var stored = document.getElementById("chat-page-backgrounds");
+  if (!stored || !ChatOverlayEditor.supported(path)) return;
+  var next = ChatOverlayEditor.updatePageBackground(stored.value, path, value);
+  var changed = stored.value !== next;
+  stored.value = next;
+  if (save) {
+    chrome.runtime.sendMessage({
+      cmd: "saveSetting", setting: stored.dataset.textsetting, type: "textsetting", value: next, chatPreset: path
+    }, function () {});
+  }
+  if (changed && path === getSelectedChatOverlayTemplatePath()) syncChatOverlayTemplateLinkFromDock();
+}
+
+function syncChatPresetTools(path, configId) {
+  var supported = ChatOverlayEditor.supported(path);
+  var limits = {
+    "popup-30-limit-compact": "compact-overlay-config",
+    "popup-30-limit-vertical": "vertical-chat-overlay-config",
+    "popup-30-limit-sample": "sampleoverlay-overlay-config",
+    "spotlight-limit": "spotlight-chat-config"
+  };
+  Object.keys(limits).forEach(function (id) {
+    document.getElementById(id).parentNode.hidden = limits[id] !== configId;
+  });
+  var rows = document.getElementById("popup-30-ultra");
+  if (path === "themes/compact-classic.html?ultra") {
+    if (!rows.checked) rows.dataset.presetUltra = "1";
+    rows.checked = true;
+  } else if (rows.dataset.presetUltra) {
+    rows.checked = false;
+    delete rows.dataset.presetUltra;
+  }
+  var edit = document.getElementById("chat-customize");
+  edit.hidden = !supported;
+  document.getElementById("chat-browse").hidden = supported;
+  var preview = document.getElementById("chat-preview-button");
+  preview.title = supported ? edit.textContent : getTranslation("money-preview", "Preview");
+  var preset = document.getElementById("overlay-preset-select").selectedOptions[0];
+  preview.setAttribute("aria-label", preset ? preview.title + " " + preset.textContent : preview.title);
+  document.getElementById("chat-gameplay").hidden = !(supported && ssapp && urlParams.has("gamechat"));
+
+  var group = document.getElementById("chat-background-settings");
+  group.hidden = !supported;
+  if (!supported) return;
+  ChatOverlayEditor.controls(document.getElementById("chat-page-mode"), document.getElementById("chat-page-color"),
+    document.getElementById("chat-page-opacity"), chatPageBackgrounds()[path], function (value, save) {
+      setChatPageBackground(path, value, save);
+    });
+}
+
+function showAppliedChatPreset(changes) {
+  beginPopupLinkRefreshBatch();
+  try {
+    changes.forEach(function (change) {
+      var fields = document.querySelectorAll('#chatOverlayThemeOptionsWrapper [data-' + change.type + '], #overlay-preset-select');
+      var field = Array.prototype.find.call(fields, function (el) { return el.dataset[change.type] === change.key; });
+      if (!field) return;
+      if (field.id === "spotlight-currency") ensureSelectValueOption(field, change.value);
+      if (field.type === "checkbox") field.checked = change.value;
+      else field.value = change.value;
+      if (change.key === "overlayPreset") syncChatOverlayTemplateConfig(change.value);
+      else if (change.key !== "chatPageBackgrounds") updateSettings(field, false);
+    });
+    var size = document.getElementById("chat-font-size");
+    size.value = "";
+    syncOverlaySizeMenu(size, document.getElementById("chat-font-px"));
+    syncChatOverlayTemplateLinkFromDock();
+  } finally {
+    endPopupLinkRefreshBatch();
+  }
+}
+
+function openChatPresetEditor() {
+  var path = getSelectedChatOverlayTemplatePath();
+  var link = new URL(document.getElementById("overlay-gallery-link").href);
+  if (link.origin !== "https://socialstream.ninja" && link.origin !== "https://beta.socialstream.ninja") return;
+  var params = new URL(document.getElementById("chatoverlaytemplate").raw).searchParams;
+  var fragment = new URLSearchParams();
+  fragment.set("overlay", path);
+  fragment.set("edit", "1");
+  if (ssapp && urlParams.has("gamechat")) fragment.set("gamechat", "1");
+  if (ChatOverlayEditor.supported(path)) fragment.set("settings", ChatOverlayEditor.settings(params, true).toString());
+  if (params.get("session")) fragment.set("session", params.get("session"));
+  if (params.get("password")) fragment.set("password", params.get("password"));
+  link.hash = fragment.toString();
+  window.open(link.href, "_blank", "noopener,noreferrer");
+}
+
+function openChatOverGameplay() {
+  if (!ssapp || !urlParams.has("gamechat") || !ChatOverlayEditor.supported(getSelectedChatOverlayTemplatePath())) return;
+  ChatOverlayEditor.openGameplay(document.getElementById("chatoverlaytemplate").raw);
+}
+
 function syncChatOverlayTemplateConfig(templatePath) {
   moveChatOverlayThemeOptions();
   const preview = document.getElementById("chat-template-preview");
@@ -4621,6 +4977,7 @@ function syncChatOverlayTemplateConfig(templatePath) {
   let activeSection = null;
   const normalizedPath = (templatePath || DEFAULT_CHAT_OVERLAY_TEMPLATE).split("?")[0];
   const configId = CHAT_OVERLAY_TEMPLATE_CONFIGS[normalizedPath] || "";
+  syncChatPresetTools(templatePath, configId);
 
   const spotlightLook = document.getElementById("spotlight-look");
   if (spotlightLook) {
@@ -4636,24 +4993,27 @@ function syncChatOverlayTemplateConfig(templatePath) {
   const compactNoAvatar = document.getElementById("compact-noavatar-option");
   const compactLimit = document.getElementById("popup-30-limit-compact");
   const selectedLook = new URL(templatePath || DEFAULT_CHAT_OVERLAY_TEMPLATE, baseURL).searchParams.get("style") || "";
+  syncChatOverlayFonts(normalizedPath, selectedLook || (spotlightLook && normalizedPath === "stream-chat.html" ? spotlightLook.value : ""));
+  const homepage = normalizedPath === "themes/compact-glass.html" && selectedLook === "homepage";
+  const homeOptions = document.getElementById("homepage-chat-options");
+  if (homeOptions) homeOptions.style.display = homepage ? "" : "none";
   const hasArtwork = (normalizedPath === "themes/compact-glass.html" && selectedLook.startsWith("studio-")) ||
     (normalizedPath === "themes/compact-clean.html" && selectedLook.startsWith("scene-"));
   const artworkOption = document.getElementById("chat-artwork-option");
   if (artworkOption) artworkOption.style.display = hasArtwork ? "" : "none";
   if (compactLimit) {
     const glassStyle = normalizedPath === "themes/compact-glass.html" ? selectedLook : "";
-    compactLimit.placeholder = hasArtwork ? "3" : glassStyle === "kinetic-timber" ? "24" : glassStyle.startsWith("kinetic-") ? "4" : glassStyle.startsWith("liquid-") ? "2" : "";
+    compactLimit.placeholder = homepage ? "6" : hasArtwork ? "3" : glassStyle === "kinetic-timber" ? "24" : glassStyle.startsWith("kinetic-") ? "4" : glassStyle.startsWith("liquid-") ? "2" : "";
   }
   if (compactLight) compactLight.style.display = normalizedPath === "themes/compact-classic.html" ? "none" : "";
-  if (compactAvatar) compactAvatar.style.display = normalizedPath === "themes/compact-clean.html" ? "none" : "";
+  if (compactAvatar) compactAvatar.style.display = homepage || normalizedPath === "themes/compact-clean.html" ? "none" : "";
   if (compactNoAvatar) compactNoAvatar.style.display = normalizedPath === "themes/compact-clean.html" ? "" : "none";
 
   document.querySelectorAll(".overlay-config-section").forEach(function(section) {
     section.style.display = "none";
   });
 
-  // Shared common-tweaks section (hide bots, chroma, font size, font family),
-  // shown for any theme that supports those params.
+  // Show common controls only for themes that support them.
   const commonSection = document.getElementById("common-overlay-config");
   if (commonSection && CHAT_OVERLAY_COMMON_SUPPORT.has(normalizedPath)) {
     commonSection.style.display = "block";
@@ -4696,16 +5056,69 @@ function applyChatOverlayTemplatePreset(presetValue, options) {
   params = mergeSupportedServerParamsIntoQuery(params, "chatoverlaytemplate", dockElement, templatePath);
   // Pre-styled overlays have their own auto-hide timing.
   const templateParams = new URLSearchParams(params);
+  // Spotlight has separate saved fields. Switching templates must use the
+  // value shown for that family, even when the previous link had a limit.
+  const page = templatePath.split("?")[0];
+  const spotlight = page === "stream-chat.html";
+  // The Ultra preset adds its own flag. Only a manual switch follows a preset change.
+  const rows = document.getElementById("popup-30-ultra");
+  if (rows && (!rows.checked || rows.dataset.presetUltra)) templateParams.delete("ultra");
+  // Clean and Vertical share Hide avatars. Spotlight has its own Show avatars switch.
+  if (spotlight) {
+    templateParams.delete("noavatar");
+  } else if (page === "themes/compact-clean.html" || page === "themes/vertical-chat.html") {
+    const hideAvatars = document.getElementById("popup-30-noavatar");
+    if (hideAvatars && hideAvatars.checked) templateParams.set("noavatar", "");
+  }
+  const nameColor = document.getElementById("spotlight-name-color");
+  if (nameColor && nameColor.value && !spotlight && templateParams.get("namecolor") === nameColor.value) {
+    templateParams.delete("namecolor");
+  }
+  function useField(key, id) {
+    const input = document.getElementById(id);
+    if (!input) return;
+    ChatOverlayEditor.allowFraction(input, key);
+    if (input.value) templateParams.set(key, input.value);
+    else templateParams.delete(key);
+  }
+  if (spotlight) {
+    useField("limit", "spotlight-limit");
+    useField("scale", "spotlight-scale");
+    useField("namecolor", "spotlight-name-color");
+    useField("cardseconds", "spotlight-cardseconds");
+    useField("bigtip", "spotlight-bigtip");
+  } else {
+    if (page === "themes/vertical-chat.html") {
+      useField("limit", "popup-30-limit-vertical");
+      useField("scale", "popup-30-scale-vertical");
+    } else if (page === "sampleoverlay.html") {
+      useField("limit", "popup-30-limit-sample");
+    } else if (page.startsWith("themes/compact-")) {
+      useField("limit", "popup-30-limit-compact");
+    }
+  }
   const motion = document.getElementById("spotlight-motion");
-  if (templatePath.split("?")[0] === "stream-chat.html" && motion && motion.value) {
+  if (spotlight && motion && motion.value) {
     templateParams.set("spotlightmotion", motion.value);
   } else {
     templateParams.delete("spotlightmotion");
   }
-  if (templatePath.split("?")[0] === "stream-chat.html" && !templateParams.has("spotlightspeech")) {
+  if (spotlight && !templateParams.has("spotlightspeech")) {
     templateParams.set("spotlightspeech", "off");
   }
+  // Keep Homepage Chat's saved layout out of the other compact styles.
+  const homeOptions = document.getElementById("homepage-chat-options");
+  if (homeOptions) {
+    const homepage = templatePath === "themes/compact-glass.html?style=homepage";
+    homeOptions.querySelectorAll("[data-optionparam30], [data-param30]").forEach(function (field) {
+      const pair = (field.dataset.optionparam30 || field.dataset.param30).split("=");
+      const value = field.type === "checkbox" ? (field.checked ? pair[1] : "") : field.value;
+      if (homepage && value) templateParams.set(pair[0], value);
+      else if (homepage || templateParams.get("style") === "homepage") templateParams.delete(pair[0]);
+    });
+  }
   // The selected collection owns its style; do not carry the previous preset forward.
+  const previousArtwork = /^(studio|scene)-/.test(templateParams.get("style"));
   if (["themes/compact-clean.html", "themes/compact-glass.html", "themes/vertical-chat.html", "stream-chat.html"].indexOf(templatePath.split("?")[0]) !== -1) {
     templateParams.delete("style");
     const selectedStyle = new URL(templatePath, baseURL).searchParams.get("style");
@@ -4717,8 +5130,17 @@ function applyChatOverlayTemplatePreset(presetValue, options) {
     templateParams.delete("style");
   }
   const artPicker = document.getElementById("chat-artwork");
-  if (/^themes\/compact-(glass|clean)\.html\?style=(studio|scene)-/.test(templatePath) && artPicker && artPicker.value) {
-    templateParams.set("chatart", artPicker.value);
+  const scene = templatePath.startsWith("themes/compact-clean.html?style=scene-");
+  if (artPicker) {
+    // Old scene links used the mascot switch. Inherit it until Artwork is chosen.
+    const mascot = document.querySelector('[data-param30="staticart"]');
+    if (!artPicker.dataset.picked) artPicker.value = scene && mascot && mascot.checked ? "still" : "full";
+    if (scene) templateParams.delete("staticart");
+    else if (mascot && mascot.checked) templateParams.set("staticart", "");
+  }
+  const hasArtwork = scene || templatePath.startsWith("themes/compact-glass.html?style=studio-");
+  if (hasArtwork || previousArtwork) {
+    ChatOverlayEditor.setArtwork(templateParams, hasArtwork && artPicker ? artPicker.value : "");
   } else {
     templateParams.delete("chatart");
   }
@@ -4727,6 +5149,9 @@ function applyChatOverlayTemplatePreset(presetValue, options) {
   const showtime = parseInt(showtimeInput ? showtimeInput.value : "", 10);
   const duration = Number.isFinite(showtime) ? Math.max(1, Math.min(999999, showtime)) : 30000;
   templateParams.set("showtime", autoHide && autoHide.checked ? String(duration) : "0");
+  if (document.getElementById("chat-page-backgrounds")) {
+    ChatOverlayEditor.background(templateParams, ChatOverlayEditor.supported(templatePath) ? chatPageBackgrounds()[templatePath] : "");
+  }
   params = templateParams.toString();
   const templateUrl = buildGeneratedUrl(templatePath || DEFAULT_CHAT_OVERLAY_TEMPLATE, params);
 
@@ -4753,10 +5178,10 @@ function updateViewerTriggerLinks() {
 	const url = buildGeneratedUrl('commands.html', params);
 	const manager = document.getElementById('manageViewerTriggers');
 	const firstLink = !manager.hasAttribute('href');
-	manager.href = url;
+	setPopupLaunchLink(manager, url);
 	const globalShortcut = document.getElementById('globalViewerTriggers');
-	if (globalShortcut) globalShortcut.href = url;
-	document.getElementById('forwardViewerTriggers').href = url;
+	if (globalShortcut) setPopupLaunchLink(globalShortcut, url);
+	setPopupLaunchLink(document.getElementById('forwardViewerTriggers'), url);
 	if (firstLink) document.dispatchEvent(new Event('popup-viewer-triggers-ready'));
 }
 
@@ -4777,7 +5202,7 @@ function updatePhraseGuessLink() {
   const params = getFeaturedConnectionParams();
   const dock = document.getElementById('dock');
   appendMissingGeneratedParams(params, dock && dock.raw, ['lanonly']);
-  link.href = buildGeneratedUrl('games/phraseguess.html', params);
+  setPopupLaunchLink(link, buildGeneratedUrl('games/phraseguess.html', params));
 }
 
 function updateStreamElementsImporterLink() {
@@ -4800,10 +5225,10 @@ function updateStreamElementsImporterLink() {
     if (!params.has("server2")) params.set("server2", "");
   }
   const localDefaults = params.has("localserver") ? "" : getLocalServerConnectionParams();
-  link.href = buildGeneratedUrl("streamelements-importer.html", params.toString() + localDefaults);
+  setPopupLaunchLink(link, buildGeneratedUrl("streamelements-importer.html", params.toString() + localDefaults));
 }
 
-function setupPageLinks(hideLinks, baseURL, streamID, password) {
+function setupPageLinks(baseURL, streamID, password) {
   const tipjarPreview = document.getElementById('tipjar-style-preview');
   if (tipjarPreview) tipjarPreview.href = new URL('tipjar-preview.html', baseURL).href;
   // Get any custom parameters from the current URL
@@ -4814,7 +5239,7 @@ function setupPageLinks(hideLinks, baseURL, streamID, password) {
     // List of parameters to ignore (TTS-related and standard ones)
     const ignoreParams = ['session', 'password', 'cohostauth', 'localserver', 'localserverport'];
   const ttsRelatedParams = [
-    'ttsprovider', 'lang', 'voice', 'rate', 'pitch',
+    'ttsprovider', 'ttslowlatency', 'ttschatlimit', 'ttscatchup', 'ttssavephrases', 'ttslearnphrases', 'ttsdiagnostics', 'ttsadaptive', 'ttsexpressive', 'ttshost', 'ttspronounce', 'melovoice', 'supertonicvoice', 'supertoniclang', 'supertonicdevice', 'lang', 'voice', 'rate', 'pitch',
     'elevenlabskey', 'elevenlabsmodel', 'elevenlabsvoice', 'elevenlatency', 'elevenstability', 
     'elevensimilarity', 'elevenstyle', 'elevenspeakerboost', 'elevenrate',
     'googleapikey', 'googlevoice', 'googleaudioprofile', 'googlerate', 'googlelang',
@@ -4904,9 +5329,10 @@ function setupPageLinks(hideLinks, baseURL, streamID, password) {
     const element = document.getElementById(page.id);
     
     if (element) {
-      const linkStyle = page.style ? `style="${page.style}"` : "";
-	  element.innerHTML = `<a target='_blank' ${linkStyle} id='${page.id}link' href='${fullURL}'>${hideLinks ? escapeHtml(hiddenLinkText(page.id)) : visibleURL}</a>`;
+      const link = generatedAnchor(element);
+      if (page.style) link.style.cssText = page.style;
       element.raw = fullURL;
+      displayPopupLink(link, fullURL, visibleURL);
       syncSupportedServerParamsForTarget(page.id, element, serverParamTokenSource, page.path, serverParamTokens);
     }
   });
@@ -4915,7 +5341,7 @@ function setupPageLinks(hideLinks, baseURL, streamID, password) {
   updatePhraseGuessLink();
   updateViewerTriggerLinks();
   if (window.updateMonetizationLinks) window.updateMonetizationLinks();
-  updateAiOverlayGeneratedLinks(hideLinks, baseURL, streamID, password, versionParam);
+  updateAiOverlayGeneratedLinks(baseURL, streamID, password, versionParam);
   
   // Update sample overlay and remote control URLs too
   const sampleOverlay = document.getElementById("sampleoverlay");
@@ -4925,8 +5351,11 @@ function setupPageLinks(hideLinks, baseURL, streamID, password) {
   
   ['games_gallery_url', 'games_gallery_menu_url'].forEach(function(id) {
     const link = document.getElementById(id);
-    if (link) link.href = buildGeneratedUrl("docs/games-gallery.html", `session=${encodeURIComponent(streamID)}${password}`, baseURL);
+    if (link) setPopupLaunchLink(link, buildGeneratedUrl("docs/games-gallery.html", `session=${encodeURIComponent(streamID)}${password}`, baseURL));
   });
+
+  const palsPicker = document.getElementById("pixelpals-picker");
+  if (palsPicker) palsPicker.href = buildGeneratedUrl("docs/pixel-pals.html", "", baseURL);
 
   const remoteControlUrl = document.getElementById("remote_control_url");
   if (remoteControlUrl) {
@@ -4940,7 +5369,7 @@ function setupPageLinks(hideLinks, baseURL, streamID, password) {
 
   const captionsCnUrl = document.getElementById("captions_cn_url");
   if (captionsCnUrl) {
-    captionsCnUrl.href = buildCaptionNinjaLinkedUrl(streamID, password);
+    setPopupLaunchLink(captionsCnUrl, buildCaptionNinjaLinkedUrl(streamID, password));
   }
 
   updateStreamElementsImporterLink();
@@ -5034,6 +5463,23 @@ function getFeaturedClassicParams(rawUrl) {
 	}
 }
 
+function syncStylePreview(select) {
+	const featured = select.id === 'featured-preset-select';
+	const preview = document.getElementById(featured ? 'featured-preset-preview' : 'hype-style-preview');
+	if (!preview) return;
+	const option = select.options[select.selectedIndex];
+	// Classic and custom values from imported links have no preset image.
+	preview.hidden = !option || !option.value || !!option.dataset.lazyStoredValue;
+	if (preview.hidden) return;
+
+	let name = option.value;
+	if (featured) {
+		name = name.replace('themes/featured-styles/featured-', '').replace('.html?style=', '-').replace('.html', '');
+	}
+	const src = 'themes/previews/' + (featured ? 'featured/' : 'viewers/') + name + '.webp';
+	if (preview.getAttribute('src') !== src) preview.src = src;
+}
+
 function applyFeaturedOverlayPreset(presetValue) {
 	const overlayDiv = document.getElementById('overlay');
 	const presetSelector = document.getElementById('featured-preset-select');
@@ -5045,6 +5491,7 @@ function applyFeaturedOverlayPreset(presetValue) {
 	if (typeof presetValue === 'string' && presetSelector && presetSelector.value !== presetValue) {
 		presetSelector.value = presetValue;
 	}
+	if (presetSelector) syncStylePreview(presetSelector);
 
 	document.querySelectorAll('.preset-config-section').forEach(section => {
 		section.style.display = 'none';
@@ -5117,6 +5564,17 @@ function removeTTSProviderParams(url, selectedProvider=null) {
         speechify: ['speechifykey', 'speechifyvoice','voicespeechify' ,'speechifymodel','speechifylang','speechifyspeed'],
         edge: ['voiceedge', 'edgerate', 'edgepitch'],
         kokoro: ['kokoro', 'kokorotts', 'kokorokey', 'voicekokoro', 'kokorospeed', 'korospeed', 'kokorodevice', 'kokorobackend', 'kokorodtype', 'kokoroprecision', 'kokororuntime', 'kokoroplayback', 'kokorowasm', 'kokorowebgpu'],
+        phonon: ['phononvoice'],
+        nanoedge: ['nanoedgevoice'],
+        kale: ['kalevoice'],
+        mesm: ['mesmvoice'],
+        sano: ['sanovoice'],
+        paradee: ['paradeevoice'],
+        kaletiny: ['kaletinyvoice'],
+        kittenmini: ['kittenminivoice'],
+        kittenpico: ['kittenpicovoice'],
+        melo: ['melovoice'],
+        supertonic: ['supertonicvoice', 'supertoniclang', 'supertonicdevice', 'ttsadaptive', 'ttsexpressive'],
         kitten: ['kitten', 'kittentts', 'kittenvoice', 'kittenspeed', 'kittensamplerate', 'kittenmodel', 'kittenplayback'],
         piper: ['piper', 'pipertts', 'pipervoice', 'piperspeed'],
         espeak: ['espeak', 'espeaktts', 'espeakvoice', 'espeakspeed', 'espeakpitch', 'espeakvariant'],
@@ -5141,6 +5599,7 @@ function removeTTSProviderParams(url, selectedProvider=null) {
     .filter(provider => provider !== selectedProvider)
     .flatMap(provider => providerParams[provider]);
 	
+  if (!(window.ninjafy || window.electronApi)) paramsToRemove.push("ttshost");
   if (selectedProvider=="system"){
 	  paramsToRemove.push("ttsprovider");
   }
@@ -5269,7 +5728,7 @@ function processObjectSetting(key, settingObj, sync, paramNums, response) { // A
                     refreshCommaTagInput(ele.id || key);
                 } else if (userTypes.includes(ele.id) || userTypes.includes(key)) {
                     updateUsernameList(ele.id || key);
-                } else if (sourceTypes.includes(ele.id) || sourceTypes.includes(key) || sourceSelectTagInputs.includes(ele.id)) {
+                } else if (sourceSelectTagInputs.includes(ele.id) || sourceSelectTagInputs.includes(key)) {
                     updateSourceTypeList(ele.id || key);
                 }
             }
@@ -5304,6 +5763,13 @@ function processObjectSetting(key, settingObj, sync, paramNums, response) { // A
 
                     ele.value = storedValue;
 
+                    // Settings can restore the provider before its Piper voice.
+                    if (key === "pipervoice") {
+                        const suffix = Number(paramNum) === 1 ? '' : String(paramNum);
+                        if (document.getElementById('ttsProvider' + suffix)?.value === 'piper') {
+                            showCompactTtsVoices('piper', suffix);
+                        }
+                    }
                     if (key == "ttsprovider" && paramNum == 2) {
                         handleTTSProvider2Visibility(ele.value);
                     } else if (key == "ttsprovider" && paramNum == 10) {
@@ -5387,18 +5853,11 @@ function processObjectSetting(key, settingObj, sync, paramNums, response) { // A
     if ("setting" in settingObj) {
         const ele = document.querySelector(`input[data-setting='${key}']`);
         if (ele) {
-            ele.checked = settingObj.setting;
+            ele.checked = key === "showsessiondetails" ? settingObj.setting === true : settingObj.setting;
             updateSettings(ele, sync);
 
             if (key == "sentiment") {
                 handleDeprecatedSentiment();
-            } else if (key == "hideyourlinks") {
-                // Class is added/removed based on checkbox state; refreshLinks should handle text
-                if (ele.checked) {
-                    document.body.classList.add("hidelinks");
-                } else {
-                    document.body.classList.remove("hidelinks");
-                }
             } else if (key == "ollamaRagEnabled") {
                 document.getElementById('ragFileManagement').style.display = ele.checked ? 'block' : 'none'; // Show/hide based on check
             }
@@ -5456,7 +5915,7 @@ function processObjectSetting(key, settingObj, sync, paramNums, response) { // A
             updateSettings(ele, sync);
             if (userTypes.includes(key)) {
                 updateUsernameList(key);
-            } else if (sourceTypes.includes(key) || sourceSelectTagInputs.includes(key)) {
+            } else if (sourceSelectTagInputs.includes(key) || key.startsWith("botReplyMessageSource")) {
                 updateSourceTypeList(key);
             } else if (key === 'viewerCountOrder') {
                 renderViewerCountOrder();
@@ -5618,48 +6077,30 @@ function update(response, sync = true) {
             var localServer = getLocalServerConnectionParams();
             password += localServer;
 
-            // Determine hideLinks status initially
-            let hideLinksInitial = false;
-            document.querySelectorAll("input[data-setting='hideyourlinks']").forEach(x => {
-                if (x.checked) {
-                    hideLinksInitial = true;
-                }
-            });
-
-            if (hideLinksInitial) {
-                document.body.classList.add("hidelinks");
-            } else {
-                document.body.classList.remove("hidelinks");
-            }
-
+            updateLinkPrivacy(response.settings);
             document.getElementById("sessionid").value = response.streamID;
             document.getElementById("sessionpassword").value = response.password || "";
 
-            setupPageLinks(hideLinksInitial, baseURL, response.streamID, password); // Pass current hideLinks state
+            setupPageLinks(baseURL, response.streamID, password);
 
 			
 			if (document.getElementById("sampleoverlay")){
-				document.getElementById("sampleoverlay").href = baseURL + "sampleoverlay.html?session=" + response.streamID + password;
+				setPopupLaunchLink(document.getElementById("sampleoverlay"), baseURL + "sampleoverlay.html?session=" + response.streamID + password);
 			}
 			
-            document.getElementById("remote_control_url").href = baseURL + "sampleapi.html?session=" + response.streamID + password;
+            setPopupLaunchLink(document.getElementById("remote_control_url"), baseURL + "sampleapi.html?session=" + response.streamID + password);
             const obsControlDockUrl = document.getElementById("obs_control_dock_url");
             if (obsControlDockUrl) {
                 obsControlDockUrl.href = baseURL + "obs-control-dock.html?session=" + encodeURIComponent(response.streamID) + getLocalServerConnectionParams();
+                setPopupLaunchLink(obsControlDockUrl, obsControlDockUrl.href);
             }
             const captionsCnUrl = document.getElementById("captions_cn_url");
             if (captionsCnUrl) {
-                captionsCnUrl.href = buildCaptionNinjaLinkedUrl(response.streamID, password);
+                setPopupLaunchLink(captionsCnUrl, buildCaptionNinjaLinkedUrl(response.streamID, password));
             }
-            // The hideLinks variable is not reset to false globally here, its state is managed by the checkbox and classList.
-
-            // Refresh all page links.
             refreshLinks();
 
             try {
-                // Define your link configurations: { linkId: 'idOfLinkElement', sourcePropertyProvider: () => document.getElementById('sourceElementId')?.raw || document.getElementById('idOfLinkElement').href }
-                // A more robust way is if refreshLinks stores the raw URLs on the elements or returns them.
-                // For now, let's assume link elements have an href that needs cleaning.
                 const linkIdsToClean = [
                     'docklink', 'cohostlink', 'privatechatbotlink', 'chatbotlink', 'aipromptlink', 'aieventlink', 'aioverlaylink',
                     'overlaylink', 'emoteswalllink', 'hypemeterlink', 'hypetrainlink', 'metalink', 'waitlistlink',
@@ -5669,27 +6110,19 @@ function update(response, sync = true) {
                     // Add other link IDs that are generated and need cleaning
                 ];
 
-                // Get current hideLinks status as it might have been changed by settings
-                const currentHideLinks = document.body.classList.contains("hidelinks");
-
                 linkIdsToClean.forEach(linkId => {
                     const linkElement = document.getElementById(linkId);
-                    if (linkElement && typeof linkElement.href === 'string' && linkElement.href.startsWith('http')) {
-                        const originalHref = linkElement.href; // Or from a 'data-raw-url' attribute if refreshLinks sets one
+                    if (linkElement && (linkElement.parentElement.raw || linkElement.href).startsWith('http')) {
+                        const originalHref = linkElement.parentElement.raw || linkElement.href;
                         const cleanedUrl = removeTTSProviderParams(originalHref);
-                        linkElement.href = cleanedUrl;
-                        if (!currentHideLinks || linkElement.textContent !== "Click to open link") { // Read text without forcing layout between link updates.
-                           linkElement.innerText = currentHideLinks ? "Click to open link" : getGeneratedLinkDisplayUrl(linkElement, cleanedUrl);
-                        }
-                        // If your old `sourceElement.raw` was important, you might need to update a similar attribute
-                        // if (linkElement.raw) linkElement.raw = cleanedUrl;
+                        displayPopupLink(linkElement, cleanedUrl, getGeneratedLinkDisplayUrl(linkElement, cleanedUrl));
                     }
                 });
 
                 // Also clean the remote_control_url if it can have TTS params (usually not)
                 const remoteCtrlUrlElement = document.getElementById("remote_control_url");
                 if (remoteCtrlUrlElement && remoteCtrlUrlElement.href) {
-                   remoteCtrlUrlElement.href = removeTTSProviderParams(remoteCtrlUrlElement.href);
+                   setPopupLaunchLink(remoteCtrlUrlElement, removeTTSProviderParams(popupLaunchUrl(remoteCtrlUrlElement)));
                 }
 
             } catch (e) {
@@ -5776,6 +6209,7 @@ function update(response, sync = true) {
         if (("state" in response) && streamID) {
             delete document.getElementById("disableButton").dataset.restartTab;
             isExtensionOn = response.state;
+            if (location.protocol === "chrome-extension:") setupDesktopChatButton(isExtensionOn);
             // Keep the translation key in sync with the current service state.
             if (isExtensionOn) {
                 document.body.classList.add("extension-enabled");
@@ -7203,6 +7637,7 @@ function isOpenAITTSProvider(provider) {
 
 // Handle TTS provider visibility
 function handleTTSProviderVisibility(provider) {
+    showCompactTtsVoices(provider, '');
     // Hide all TTS elements
     ["edgeTTS", "systemTTS", "elevenlabsTTS", "googleTTS", "geminiTTS", "fishTTS", "speechifyTTS", "kokoroTTS", "kittenTTS", "openaiTTS", "piperTTS", "espeakTTS"].forEach(id => {
         document.getElementById(id)?.classList.add("hidden");
@@ -7239,6 +7674,7 @@ function handleTTSProviderVisibility(provider) {
 
 // Handle secondary TTS provider visibility
 function handleTTSProvider10Visibility(provider) {
+    showCompactTtsVoices(provider, '10');
     // Hide all TTS10 elements
     ["edgeTTS10", "systemTTS10", "elevenlabsTTS10", "googleTTS10", "geminiTTS10", "fishTTS10", "speechifyTTS10", "kokoroTTS10", "kittenTTS10", "openaiTTS10", "piperTTS10", "espeakTTS10"].forEach(id => {
         document.getElementById(id)?.classList.add("hidden");
@@ -7275,6 +7711,7 @@ function handleTTSProvider10Visibility(provider) {
 
 // Handle featured TTS provider visibility (param2)
 function handleTTSProvider2Visibility(provider) {
+    showCompactTtsVoices(provider, '2');
     // Hide all TTS2 elements
     ["edgeTTS2", "systemTTS2", "elevenlabsTTS2", "googleTTS2", "geminiTTS2", "fishTTS2", "speechifyTTS2", "kokoroTTS2", "kittenTTS2", "openaiTTS2", "piperTTS2", "espeakTTS2"].forEach(id => {
         document.getElementById(id)?.classList.add("hidden");
@@ -7311,6 +7748,7 @@ function handleTTSProvider2Visibility(provider) {
 
 // Handle Flow Actions TTS provider visibility (param18)
 function handleTTSProvider18Visibility(provider) {
+    showCompactTtsVoices(provider, '18');
     // Hide all TTS18 elements
     ["edgeTTS18", "systemTTS18", "elevenlabsTTS18", "googleTTS18", "geminiTTS18", "fishTTS18", "speechifyTTS18", "kokoroTTS18", "kittenTTS18", "openaiTTS18", "piperTTS18", "espeakTTS18"].forEach(id => {
         document.getElementById(id)?.classList.add("hidden");
@@ -7750,6 +8188,44 @@ function scrollToSetting(targetSection, targetSetting) {
 // Language parameter handling removed - use the translation dropdown instead
 
 
+function setupDesktopChatButton(enabled) {
+	const row = document.getElementById("desktop-chat");
+	if (!row) return;
+	const button = row.querySelector("button");
+	const status = row.querySelector('[role="status"]');
+	row.hidden = !enabled;
+	if (!enabled || button.desktopPort) return;
+	chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+		const tab = tabs && tabs[0];
+		if (chrome.runtime.lastError || !tab || !/^https?:/.test(tab.url)) {
+			row.hidden = true;
+			return;
+		}
+		if (row.hidden || button.desktopPort) return;
+		const port = chrome.runtime.connect({ name: "ssn-desktop-chat" });
+		button.desktopPort = port;
+		let active = false;
+		button.disabled = true;
+		port.onMessage.addListener(function (state) {
+			active = state.active;
+			button.disabled = false;
+			button.textContent = active ? "Stop sending this tab" : "Send this tab to SSN Desktop";
+			status.textContent = state.status || "";
+		});
+		port.onDisconnect.addListener(function () {
+			chrome.runtime.lastError;
+			button.desktopPort = null;
+			button.disabled = true;
+			status.textContent = "Reopen the extension to connect.";
+		});
+		button.onclick = function () {
+			button.disabled = true;
+			port.postMessage({ action: active ? "stop" : "start", tabId: tab.id });
+		};
+		port.postMessage({ action: "status", tabId: tab.id });
+	});
+}
+
 var baseURL = "https://socialstream.ninja/";
 
 function getSourceModeBase(value) {
@@ -8094,11 +8570,13 @@ function openGalleryWithSession(event) {
 
 function updateStudioLinks() {
 	var betaStudio = baseURL.indexOf("https://beta.socialstream.ninja/") === 0;
-	var links = document.querySelectorAll('.misc-links a[href*="socialstream.ninja/overlays/"], a.studio-link, #overlay-gallery-link, #footer-overlay-gallery-link');
+	var links = document.querySelectorAll('.misc-links a[href*="socialstream.ninja/overlays/"], a.studio-link, #overlay-gallery-link, #chat-browse, #footer-overlay-gallery-link, ' +
+		'a[href*="socialstream.ninja/tts-compare.html"], a[href*="socialstream.ninja/docs/local-tts.html"]');
 	for (var i = 0; i < links.length; i++) {
 		var link = links[i];
 		if (link.origin !== "https://socialstream.ninja" && link.origin !== "https://beta.socialstream.ninja") continue;
 		link.hostname = betaStudio ? "beta.socialstream.ninja" : "socialstream.ninja";
+		if (link.pathname === "/tts-compare.html" || link.pathname === "/docs/local-tts.html") continue;
 		if (link.pathname === "/overlays/" || link.pathname === "/overlays/index.html") {
 			link.pathname = betaStudio ? "/overlays/index.html" : "/overlays/";
 		}
@@ -8211,13 +8689,20 @@ function updateFirstTimerUiState() {
     const firstTimers = document.querySelector("input[data-setting='firsttimers']");
     const dockBeep = document.querySelector("input[data-param1='beepfirsttime']");
     const dockWarning = document.getElementById("firstTimerDockBeepWarning");
+    const returningHighlight = document.querySelector("input[data-param1='returninghighlight']");
+    const returningBadge = document.querySelector("input[data-setting='returningbadge']");
 
     const databaseDisabled = !!(disableDb && disableDb.checked);
     const trackingEnabled = !!(firstTimers && firstTimers.checked);
     const dockBeepEnabled = !!(dockBeep && dockBeep.checked);
+    const needsTracking = !trackingEnabled || databaseDisabled;
 
+    document.getElementById("enableReturningHighlightRequirements").hidden = !databaseDisabled || !returningHighlight.checked;
+    document.getElementById("enableReturningBadgeHistory").hidden = !databaseDisabled || !returningBadge.checked;
+    document.getElementById("returningAfterDockRow").hidden = databaseDisabled || !returningHighlight.checked;
+    document.getElementById("returningAfterBadgeRow").hidden = databaseDisabled || !returningBadge.checked;
     if (dockWarning) {
-        dockWarning.style.display = dockBeepEnabled && (!trackingEnabled || databaseDisabled) ? "inline" : "none";
+        dockWarning.style.display = dockBeepEnabled && needsTracking ? "inline" : "none";
     }
 }
 
@@ -8226,7 +8711,7 @@ function enableFirstTimerDatabase(sync) {
     if (disableDb && disableDb.checked) {
         disableDb.checked = false;
         updateSettings(disableDb, sync);
-        showPopupToast("info", "First-time chatters", "Local database enabled so first-time chatter detection can work.");
+        showPopupToast("info", "Chat history", "Local message database enabled.");
     }
     updateFirstTimerUiState();
 }
@@ -8249,13 +8734,13 @@ function ensureFirstTimerTrackingForBeep(sync) {
 }
 
 function setupFirstTimerControls() {
-    const enableRequirements = document.getElementById("enableFirstTimerDockRequirements");
-    if (enableRequirements) {
+    document.querySelectorAll("#enableFirstTimerDockRequirements, #enableReturningHighlightRequirements, #enableReturningBadgeHistory").forEach(function (enableRequirements) {
         enableRequirements.onclick = function (event) {
             event.preventDefault();
-            ensureFirstTimerTrackingForBeep(true);
+            if (enableRequirements.id === "enableFirstTimerDockRequirements") ensureFirstTimerTrackingForBeep(true);
+            else enableFirstTimerDatabase(true);
         };
-    }
+    });
 
     const showDatabaseSetting = document.getElementById("showFirstTimerDockDatabaseSetting");
     if (showDatabaseSetting) {
@@ -8512,7 +8997,7 @@ function handleElementParam(ele, targetId, paramType, sync, value = null) {
         });
     }
 
-    if (paramType === "param1" && paramValue === "beepfirsttime") {
+    if (paramType === "param1" && (paramValue === "beepfirsttime" || paramValue === "returninghighlight")) {
         updateFirstTimerUiState();
     }
 
@@ -8728,8 +9213,10 @@ function handleOptionParam(ele, targetId, paramType, sync) {
     
     const paramValue = ele.dataset[paramType];
     if (!paramValue) return false;
+    if (ele.id === 'chat-artwork') ele.dataset.picked = '1';
     if (sync && targetId === 'reactions' && paramValue === 'likestyle' && ele.value !== 'platform' && reactionPreviewSample && !reactionPreviewSample.isLike) reactionPreviewSample = null;
     if (targetId === 'reactions') syncReactionStylePreview();
+    if (ele.id === 'hype-display-style') syncStylePreview(ele);
     if (sync && targetId === 'hypemeter' && paramValue === 'counter' && ['both', 'likes'].includes(ele.value)) {
         const capture = document.querySelector('input[data-setting="captureliketotals"]');
         if (capture && !capture.checked) capture.click();
@@ -8738,7 +9225,8 @@ function handleOptionParam(ele, targetId, paramType, sync) {
     syncDuplicateParamValues(ele, paramType, paramValue);
     
     const isMapTarget = targetId === 'map';
-    const paramKey = isMapTarget ? paramValue.toLowerCase() : paramValue;
+    const paramKey = targetId === 'games' && ele.dataset.gameParam ? ele.dataset.gameParam :
+        isMapTarget ? paramValue.toLowerCase() : paramValue;
 
     // Remove both the original and normalized keys to avoid duplicates
     targetElement.raw = removeQueryParamWithValue(targetElement.raw, paramValue);
@@ -8780,7 +9268,9 @@ function handleOptionParam(ele, targetId, paramType, sync) {
             } else if (paramNum === '' || paramNum === '1') {
                 handleTTSProviderVisibility(ele.value);
             }
-            refreshTtsProviderParamControls(paramNum || '1', ele.value);
+            // Supertonic options are generated dynamically. Refresh them after the provider
+            // is present in the link so provider cleanup keeps the language and device.
+            if (ele.value !== 'supertonic') refreshTtsProviderParamControls(paramNum || '1', ele.value);
         }
         
         // Check if this is a select element with language/voice options
@@ -8824,6 +9314,14 @@ function handleOptionParam(ele, targetId, paramType, sync) {
         }
     }
     
+    if (paramValue === 'ttsprovider' && ele.value === 'supertonic') {
+        refreshTtsProviderParamControls(paramNum || '1', ele.value);
+        const suffix = paramNum === '1' ? '' : paramNum;
+        for (const key of ['Adaptive', 'Expressive']) {
+            const toggle = document.getElementById('tts' + key + suffix);
+            if (toggle?.checked) updateSettings(toggle, false);
+        }
+    }
     targetElement.raw = cleanURL(targetElement.raw);
     
     if (sync) {
@@ -8981,8 +9479,8 @@ function handleSetting(ele, sync) {
         syncSupportedServerParamsForTarget("flowactions", document.getElementById("flowactions"), document.getElementById("dock"), "actions.html");
         refreshLinks();
     }
-    if (ele.dataset.setting === "hideyourlinks") {
-        refreshLinks();
+    if (ele.dataset.setting === "hideyourlinks" || ele.dataset.setting === "showsessiondetails") {
+        updateLinkPrivacy();
     }
 
     if (["aiOverlayTts", "aiOverlayHideIdle", "aiOverlayHideBubble"].includes(ele.dataset.setting)) {
@@ -9017,7 +9515,7 @@ function handleSetting(ele, sync) {
         }, function (response) {});
     }
 
-    if (ele.dataset.setting === "disableDB" || ele.dataset.setting === "firsttimers" || ele.dataset.setting === "beepreturning" || ele.dataset.setting === "firsttimerbadge") {
+    if (ele.dataset.setting === "disableDB" || ele.dataset.setting === "firsttimers" || ele.dataset.setting === "returningbadge" || ele.dataset.setting === "beepreturning" || ele.dataset.setting === "firsttimerbadge") {
         updateFirstTimerUiState();
     }
     
@@ -9054,7 +9552,7 @@ function refreshGeneratedConnectionLinks(paramName, value) {
     ['sampleoverlay', 'remote_control_url', 'obs_control_dock_url', 'games_gallery_url', 'games_gallery_menu_url'].forEach(function(elementId) {
         const link = document.getElementById(elementId);
         if (!link || !link.href) return;
-        link.href = replaceGeneratedConnectionParam(link.href, paramName, value);
+        setPopupLaunchLink(link, replaceGeneratedConnectionParam(popupLaunchUrl(link), paramName, value));
     });
 
     refreshLinks();
@@ -9227,6 +9725,7 @@ function handleOptionSetting(ele, sync) {
     if (settingValue === "ttsProvider") {
 		
         const suffix = settingType === 'optionsetting2' ? '2' : (settingType === 'optionsetting10' ? '10' : (settingType === 'optionsetting18' ? '18' : ''));
+        showCompactTtsVoices(ele.value, suffix);
         const ttsProviderElements = [
             `systemTTS${suffix}`, `elevenlabsTTS${suffix}`, `googleTTS${suffix}`, `geminiTTS${suffix}`,
             `edgeTTS${suffix}`, `fishTTS${suffix}`, `speechifyTTS${suffix}`, `kokoroTTS${suffix}`, `kittenTTS${suffix}`, `openaiTTS${suffix}`, `piperTTS${suffix}`, `espeakTTS${suffix}`
@@ -9357,6 +9856,7 @@ function handleNumberSetting(ele, sync) {
         if (!ele.dataset[settingType]) continue;
         
         const settingValue = ele.dataset[settingType];
+        if (settingValue === 'returningafter' && Number(ele.value) < 0) ele.value = '0';
 
         if (settingType === 'numbersetting27') {
             if (settingValue === 'minlikes') ele.value = validReactionMinimum(ele, ele.value);
@@ -9653,6 +10153,18 @@ function updateSettings(ele, sync = true, value = null) {
         ele = this;
     }
 
+    if (window.SSNLinkPrivacy) SSNLinkPrivacy.protectUrlInput(ele);
+    if (ele.id === "popup-30-ultra") delete ele.dataset.presetUltra;
+
+    if (ele.dataset.gameParam) {
+        if (ele.closest('.game-config-section').style.display === 'none') return;
+        if (sync && !ele.reportValidity()) return;
+    }
+    // Restore the fields on startup. Only the selected game or chat preset owns their URL options.
+    if ((ele.dataset.param20 || ele.dataset.optionparam20 || ele.dataset.textparam20 || ele.dataset.param30 || ele.dataset.optionparam30) && ele.closest) {
+        const group = ele.closest("#turbobluff-config, #echokeep-config, #honeycomb-config, #lanternlake-config, #fossilclub-config, #shuttersafari-config, #break-puzzles-config, #chat-races-config, #rotation-config, #pixelpals-config, #homepage-chat-options");
+        if (group && group.style.display === "none") return;
+    }
     // Keep the existing simpletts2 setting while presenting a positive name switch.
     if (ele.dataset.readSender) {
         const stored = document.querySelector('[data-param' + ele.dataset.readSender + '="simpletts2"]');
@@ -9828,6 +10340,23 @@ function validateRoomId(roomId) {
 
 let overlayPreviewSequence = 0;
 
+function multiAlertSoundVolume() {
+    const enabled = document.querySelector('[data-param25="beepvolume"]');
+    const volume = document.querySelector('[data-numbersetting25="beepvolume"]');
+    return enabled && enabled.checked && volume ? Number(volume.value) / 100 : 0.35;
+}
+
+function setMultiAlertSound(input, value) {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    const enabled = document.querySelector('[data-param25="beep"]');
+    if (enabled && !enabled.checked) {
+        enabled.checked = true;
+        enabled.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+}
+
 function attachMultiAlertSoundLibrary(inputId, alertType) {
     const input = document.getElementById(inputId);
     if (!input || !window.SSNSoundLibrary || document.getElementById(inputId + '-library')) return;
@@ -9862,21 +10391,8 @@ function attachMultiAlertSoundLibrary(inputId, alertType) {
             'multi-alert-hypesound': 'Hype train sound'
         })[inputId] || '🔊 Sound (optional)',
         getValue: () => input.value,
-        setValue: value => {
-            input.value = value;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            const enabled = document.querySelector('[data-param25="beep"]');
-            if (enabled && !enabled.checked) {
-                enabled.checked = true;
-                enabled.dispatchEvent(new Event('change', { bubbles: true }));
-            }
-        },
-        getVolume: () => {
-            const enabled = document.querySelector('[data-param25="beepvolume"]');
-            const volume = document.querySelector('[data-numbersetting25="beepvolume"]');
-            return enabled && enabled.checked && volume ? Number(volume.value) / 100 : 0.35;
-        }
+        setValue: value => setMultiAlertSound(input, value),
+        getVolume: multiAlertSoundVolume
     });
     if (alertType && typeof alertType !== 'string') alertType.addEventListener('change', picker.sync);
 }
@@ -10217,6 +10733,11 @@ function syncAlertEffectSummaries() {
 }
 
 function syncOverlayPreview(previewKey, force = false) {
+    if (previewKey === 'multialerts' && window.SSNAlertPacks) {
+        const config = SSNAlertPacks.parse(document.getElementById('multi-alert-pack').value);
+        const pack = config && SSNAlertPacks.packs.find(item => item.id === config.id);
+        document.getElementById('multi-alert-pack-name').textContent = pack ? ' · ' + pack.name : '';
+    }
     syncAlertEffectSummaries();
     if (window.SSNSoundLibrary) window.SSNSoundLibrary.syncAll();
     const config = overlayPreviewConfigs[previewKey];
@@ -10512,6 +11033,23 @@ function buildMultiAlertPreviewDescriptor(category, amount) {
 }
 
 function buildTestAlertPayload(category, overrides = {}) {
+    if (category === 'hype') {
+        return {
+            type: 'twitch',
+            event: 'hype_train',
+            meta: {
+                id: nextOverlayPreviewId('test-hype'),
+                testMessage: true,
+                phase: 'progress',
+                level: 3,
+                progress: 120,
+                goal: 400,
+                total: 1320,
+                trainType: 'regular'
+            }
+        };
+    }
+
     const payloads = {
         like: {
             type: 'tiktok',
@@ -11007,22 +11545,13 @@ function refreshLinks(){
   });
   const captionsCnLink = document.getElementById("captions_cn_url");
   if (captionsCnLink && lastResponse && lastResponse.streamID) {
-    captionsCnLink.href = buildCaptionNinjaLinkedUrl(lastResponse.streamID, lastResponse.password ? "&password=" + encodeURIComponent(lastResponse.password) : "");
+    setPopupLaunchLink(captionsCnLink, buildCaptionNinjaLinkedUrl(lastResponse.streamID, lastResponse.password ? "&password=" + encodeURIComponent(lastResponse.password) : ""));
   }
 
-  let hideLinks = false;
-  document.querySelectorAll("input[data-setting='hideyourlinks']").forEach(x=>{
-    if (x.checked){
-      hideLinks = true;
-    }
-  });
-  
-  if (hideLinks){
-    document.body.classList.add("hidelinks");
-  } else {
-    document.body.classList.remove("hidelinks");
-  }
   syncChatOverlayTemplateLinkFromDock();
+  document.querySelectorAll("select[data-font-size-input]").forEach(function (select) {
+    if (window.syncOverlaySizeMenu) syncOverlaySizeMenu(select, document.getElementById(select.dataset.fontSizeInput));
+  });
   updatePhraseGuessLink();
   updateViewerTriggerLinks();
   updateStreamElementsImporterLink();
@@ -11065,8 +11594,6 @@ function refreshLinks(){
     };
     const linkIdsToClean = Object.keys(linkIdToDivIdMap);
 
-    const currentHideLinks = document.body.classList.contains("hidelinks");
-
     linkIdsToClean.forEach(linkId => {
       const linkElement = document.getElementById(linkId);
       const divId = linkIdToDivIdMap[linkId];
@@ -11077,20 +11604,17 @@ function refreshLinks(){
         const cleanedUrl = removeTTSProviderParams(urlToClean);
 
         divElement.raw = cleanedUrl; // Update the .raw property
-        linkElement.href = cleanedUrl; // Update the link's href
-
-        // Update link's text based on hideLinks status
-        linkElement.innerText = currentHideLinks ? hiddenLinkText(divElement.id) : getGeneratedLinkDisplayUrl(divElement, cleanedUrl);
+        displayPopupLink(linkElement, cleanedUrl, getGeneratedLinkDisplayUrl(divElement, cleanedUrl));
       }
     });
 
     const remoteCtrlUrlElement = document.getElementById("remote_control_url");
     if (remoteCtrlUrlElement && remoteCtrlUrlElement.href) {
-      remoteCtrlUrlElement.href = removeTTSProviderParams(remoteCtrlUrlElement.href);
+      setPopupLaunchLink(remoteCtrlUrlElement, removeTTSProviderParams(popupLaunchUrl(remoteCtrlUrlElement)));
     }
     const obsControlDockUrlElement = document.getElementById("obs_control_dock_url");
     if (obsControlDockUrlElement && obsControlDockUrlElement.href) {
-      obsControlDockUrlElement.href = removeTTSProviderParams(obsControlDockUrlElement.href);
+      setPopupLaunchLink(obsControlDockUrlElement, removeTTSProviderParams(popupLaunchUrl(obsControlDockUrlElement)));
     }
   } catch (e) {
     console.error("Error cleaning TTS params from links:", e);
@@ -11312,7 +11836,13 @@ try {
 				handleSpotifyAuthResultFromBackground(request.forPopup.spotifyAuthResult);
 			}
 
-			if (request.forPopup.settingsImported) {
+			const edit = request.forPopup.chatBackgroundEdit;
+			if ((request.forPopup.chatPresetApplied || edit) &&
+				(ssapp || (sender && sender.url && sender.url.split("?")[0] === chrome.runtime.getURL("background.html")))) {
+				if (edit) setChatPageBackground(edit.path, edit.value, false);
+				else showAppliedChatPreset(request.forPopup.chatPresetApplied);
+			}
+            if (request.forPopup.settingsImported) {
 				sendResponse({status: "Reloading popup after settings import"});
 				setTimeout(function() {
 					window.location.reload();
@@ -11936,8 +12466,10 @@ const TTSManager = {  // this is for testing the audio I think; not for managing
         const controls = this.getKokoroCacheControls(section);
         if (!controls) return;
         const provider = this.getProviderSelect(section)?.value || "system";
-        const local = this.getSettings(section).kokoro;
-        const showControls = provider === "kokoro" && !ssapp && !local.background && !local.stream && local.dtype !== 'fp32';
+        const showControls = provider === "kokoro" && !ssapp &&
+            document.getElementById('kokororuntimeSelect' + section)?.value !== 'worker' &&
+            document.getElementById('kokoroplaybackSelect' + section)?.value !== 'stream' &&
+            document.getElementById('kokorodtypeSelect' + section)?.value !== 'fp32';
         controls.container.classList.toggle('hidden', !showControls);
         if (showControls) {
             this.refreshKokoroCacheState(section);
@@ -12195,13 +12727,14 @@ const TTSManager = {  // this is for testing the audio I think; not for managing
         };
         const systemLanguageSelect = section === "2" ? document.getElementById('languageSelect2') : getId('systemLanguageSelect');
         const systemLanguageEnabled = getParam('lang');
+        const provider = this.getProviderSelect(section)?.value || "system";
         const openaiVoiceSelect = getId('openaiVoiceSelect');
         const openaiModelSelect = document.querySelector(`[data-optionparam${sectionKey}="openaimodel"]`);
         const settings = {
             // Global settings
             speech: getParam('speech'),
             volume: getParam('volume') ? getNumber('volume', 1.0) : 1.0,
-			service: this.getProviderSelect(section)?.value || "system",
+            service: provider,
             edge: { voice: getOption("voiceedge", "en-US-EmmaMultilingualNeural"), rate: Number(getOption("edgerate", "1")) },
             
             // System TTS settings
@@ -12227,9 +12760,16 @@ const TTSManager = {  // this is for testing the audio I think; not for managing
                 speed: getParam('espeakspeed') ? getNumber('espeakspeed', 140) : 140
             },
             piper: {
+                voice: getId('piperVoiceSelect')?.value,
+                stream: !!window.SSNPiperVoices?.[getId('piperVoiceSelect')?.value],
                 speed: getParam('piperspeed') ? getNumber('piperspeed', 1.0) : 1.0
             },
 
+            lowLatency: !!getParam('ttslowlatency'),
+            compact: provider === 'supertonic' ? {
+                voice: getOption('supertoniclang', 'na') + '-' + getOption('supertonicvoice', 'F1'),
+                device: getOption('supertonicdevice', 'auto'), stream: true, expressive: !!getParam('ttsexpressive')
+            } : window.SSNCompactVoices?.[provider] ? { voice: getOption(provider + 'voice'), stream: true } : null,
             // Kitten TTS settings
             kitten: {
                 voice: getId('kittenVoiceSelect')?.selectedOptions[0]?.value || "expr-voice-4-f",
@@ -12354,19 +12894,25 @@ const TTSManager = {  // this is for testing the audio I think; not for managing
     },
     
     testTTS(section = "") {
-        const testPhrase = getLocalTtsSample(this.getProviderSelect(section)?.value,
-            document.getElementById((this.getProviderSelect(section)?.value === 'edge' ? 'edgeVoiceSelect' : 'kokoroVoiceSelect') + section)?.value,
+        const provider = this.getProviderSelect(section)?.value || "system";
+        if (provider === 'supertonic' && window.location.protocol !== 'moz-extension:' &&
+                !window.SSNNeuralTTS?.supertonicAccepted()) {
+            showSupertonicTerms(section).then(() => document.querySelector('#supertonicTerms' + section + ' button')?.focus())
+                .catch(error => this.showFeedback(error.message, 'error', section));
+            return;
+        }
+        const testPhrase = getLocalTtsSample(provider,
+            document.getElementById((provider === 'supertonic' ? 'supertonicLang' : provider + 'VoiceSelect') + section)?.value,
             document.getElementById('piperVoiceSelect' + section)?.value,
             document.getElementById('espeakVoiceSelect' + section)?.value,
             document.getElementById('googleVoiceName' + section)?.value ||
                 (document.querySelector('[data-param' + (section || '1') + '="googlelang"]')?.checked
                     ? document.getElementById('googleLanguageSelect' + section)?.value : ''));
-        const provider = this.getProviderSelect(section)?.value || "system";
         if (provider === 'edge' && !getEdgeTtsBridge()) {
             updateEdgeTtsAvailability(section);
             return;
         }
-        if (window.location.protocol === "moz-extension:" && ["kokoro", "kitten", "piper"].includes(provider)) {
+        if (window.location.protocol === "moz-extension:" && (["kokoro", "kitten", "piper"].includes(provider) || window.SSNCompactVoices?.[provider])) {
             this.showFeedback("This voice engine is not included in the Firefox extension. Select eSpeak, System TTS or a TTS service.", 'error', section, 0);
             return;
         }
@@ -12475,13 +13021,17 @@ const TTSManager = {  // this is for testing the audio I think; not for managing
                 if (!this.premiumQueueActive) await this.edgeTTS(text, settings, section);
             } else if (settings.service == "kokoro") {
                 if (!this.premiumQueueActive) {
-                    if (settings.kokoro.background || settings.kokoro.stream || settings.kokoro.dtype === 'fp32') await this.neuralTTS(text, settings, section);
+                    if (settings.lowLatency || settings.kokoro.background || settings.kokoro.stream || settings.kokoro.dtype === 'fp32' ||
+                        /^[fih][fm]_/.test(settings.kokoro.voice)) await this.neuralTTS(text, settings, section);
                     else await this.kokoroTTS(text, settings, section);
                 }
             } else if (settings.service == "espeak") {
                 await this.espeakTTS(text, settings, section);
             } else if (settings.service == "piper") {
-                await this.piperTTS(text, settings, section);
+                if (settings.piper.stream) await this.neuralTTS(text, settings, section);
+                else await this.piperTTS(text, settings, section);
+            } else if (window.SSNCompactVoices?.[settings.service]) {
+                if (!this.premiumQueueActive) await this.neuralTTS(text, settings, section);
             } else if (settings.service == "kitten") {
                 if (!this.premiumQueueActive) {
                     if (settings.kitten.model !== 'legacy') await this.neuralTTS(text, settings, section);
@@ -12509,16 +13059,29 @@ const TTSManager = {  // this is for testing the audio I think; not for managing
             if (!window.SSNNeuralTTS) await import('./shared/tts/neural-client.js');
             if (this.neuralTest !== token) return;
             if (!this.neuralClient) this.neuralClient = new window.SSNNeuralTTS.Client();
-            const local = settings.service === 'kokoro' ? settings.kokoro : settings.kitten;
+            const local = settings.compact || settings[settings.service];
+            const started = performance.now();
+            let firstAudio;
             const result = await this.neuralClient.speak({
-                engine: settings.service, text, voice: local.voice, model: local.model || 'nano',
+                engine: settings.service, text, voice: local.voice, model: local.model || 'nano', expressive: local.expressive,
                 speed: local.rate || local.speed || 1, device: local.device || 'auto', dtype: local.dtype || 'auto',
-                mac: /Mac/i.test(navigator.platform || navigator.userAgent), stream: !!local.stream, volume: settings.volume
+                mac: /Mac/i.test(navigator.platform || navigator.userAgent), stream: !!local.stream || settings.lowLatency,
+                playbackOnly: !!local.stream || settings.lowLatency, volume: settings.volume,
+                // Reuse the same Supertonic worker when previewing panels with different warmup settings.
+                threads: settings.lowLatency || settings.service === 'supertonic' ? 4 : 1
             }, {
                 onProgress: progress => { if (this.neuralTest === token && progress.message) this.showFeedback(progress.message, 'info', section, 0); },
-                onStart: () => { if (this.neuralTest === token) this.setTestRunning(section, true, "Playing..."); }
+                onStart: () => {
+                    if (this.neuralTest !== token || firstAudio !== undefined) return;
+                    firstAudio = Math.round(performance.now() - started);
+                    this.setTestRunning(section, true, "Playing...");
+                }
             });
-            if (this.neuralTest === token) this.showFeedback("Audio played here on " + (result.device === 'webgpu' ? 'GPU' : 'CPU') + ". Check OBS playback separately.", 'success', section);
+            if (this.neuralTest === token) {
+                const device = result.device === 'webgpu' ? 'GPU' : 'CPU';
+                const timing = result.cached ? 'Replayed from memory.' : 'First audio ready in ' + firstAudio + ' ms.';
+                this.showFeedback('Audio played here on ' + device + '. ' + timing + ' Check OBS playback separately.', 'success', section);
+            }
         } catch (error) {
             if (this.neuralTest === token) this.showFeedback(error.message, 'error', section, 0);
         } finally {
@@ -13609,6 +14172,7 @@ const PollManager = {
             multipleChoiceOptions: document.querySelector('[data-textsetting="multipleChoiceOptions"]').value,
             pollMatchMode: document.querySelector('[data-optionsetting="pollMatchMode"]')?.value || 'exact',
             pollStyle: document.querySelector('[data-optionsetting="pollStyle"]').value,
+            pollFontFamily: document.getElementById('poll-font-family').value,
             pollFontSize: document.querySelector('[data-numbersetting="pollFontSize"]').value,
             pollTimer: document.querySelector('[data-numbersetting="pollTimer"]').value,
             pollTimerState: document.querySelector('[data-setting="pollTimerState"]').checked,
@@ -13643,6 +14207,7 @@ const PollManager = {
             multipleChoiceOptions: '',
             pollMatchMode: 'exact',
             pollStyle: 'default',
+            pollFontFamily: '',
             pollFontSize: 100,
             pollTimer: 60,
             pollTimerState: false,
@@ -13657,6 +14222,7 @@ const PollManager = {
             '[data-textsetting="multipleChoiceOptions"]': defaultSettings.multipleChoiceOptions,
             '[data-optionsetting="pollMatchMode"]': defaultSettings.pollMatchMode,
             '[data-optionsetting="pollStyle"]': defaultSettings.pollStyle,
+            '[data-optionsetting="pollFontFamily"]': defaultSettings.pollFontFamily,
             '[data-numbersetting="pollFontSize"]': defaultSettings.pollFontSize,
             '[data-numbersetting="pollTimer"]': defaultSettings.pollTimer,
             '[data-setting="pollTimerState"]': defaultSettings.pollTimerState,
@@ -13694,6 +14260,7 @@ const PollManager = {
             '[data-textsetting="multipleChoiceOptions"]': poll.settings.multipleChoiceOptions,
             '[data-optionsetting="pollMatchMode"]': poll.settings.pollMatchMode || 'exact',
             '[data-optionsetting="pollStyle"]': poll.settings.pollStyle,
+            '[data-optionsetting="pollFontFamily"]': poll.settings.pollFontFamily || '',
             '[data-numbersetting="pollFontSize"]': poll.settings.pollFontSize || 100,
             '[data-numbersetting="pollTimer"]': poll.settings.pollTimer,
             '[data-setting="pollTimerState"]': poll.settings.pollTimerState,
@@ -14318,24 +14885,17 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 			const addContainer = document.createElement('div');
 			addContainer.className = 'add-username-container';
 			
-			const sourceControl = input.dataset.userSourceSelect === 'true'
-				? `<select id="new${id}Type"><option value="" selected>All sources</option></select>`
-				: `<input type="text" id="new${id}Type" placeholder="Source type (optional)" list="popupSourceTypesList">`;
 			addContainer.innerHTML = `
 				<input type="text" id="new${id}" placeholder="Add username">
-				${sourceControl}
-				<button id="add${id}">Add</button>
+				<select id="new${id}Type"><option value="" selected data-translate="all-sources">All sources</option></select>
+				<button id="add${id}" data-translate="captions-add">Add</button>
 			`;
 			
 			container.parentNode.classList.add("isolate");
 			container.parentNode.insertBefore(listContainer, container.nextSibling);
 			container.parentNode.insertBefore(addContainer, listContainer.nextSibling);
 			const sourceInput = document.getElementById(`new${id}Type`);
-			if (input.dataset.userSourceSelect === 'true') {
-				setupLazySourceSelect(sourceInput, true);
-			} else {
-				setupLazySourceInput(sourceInput);
-			}
+			setupSourcePicker(sourceInput, input.dataset.userSourceSelect !== 'true', container.querySelector('[data-translate]'));
 		  }
 		});
 		
@@ -14356,11 +14916,6 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 			  const username = input.value.trim();
 			  if (username) {
 				addUsername(username, type);
-				input.value = '';
-				const sourceInput = document.getElementById(`new${type}Type`);
-				if (sourceInput) {
-				  sourceInput.value = '';
-				}
 			  }
 			});
 
@@ -14380,7 +14935,7 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 		const addUserDisplayAliasButton = document.getElementById('addUserDisplayAlias');
 		const userDisplayAliasSource = document.getElementById('newUserDisplayAliasType');
 		if (userDisplayAliasSource) {
-			setupLazySourceInput(userDisplayAliasSource);
+			setupSourcePicker(userDisplayAliasSource, true, document.getElementById('userDisplayAliasesLabel'));
 		}
 		if (userDisplayAliasList) {
 			userDisplayAliasList.addEventListener('click', function(e) {
@@ -14407,97 +14962,6 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 		console.error(e);
 	}
 
-	try {
-		
-		const textInputs = document.querySelectorAll('.textInputContainer');
-		textInputs.forEach(container => {
-			const input = container.querySelector('.textInput');
-			if (!input) return;
-			
-			const id = input.id;
-			if (sourceTypes.includes(id)) {
-				input.classList.add('hidden');
-				
-				const listContainer = document.createElement('div');
-				listContainer.className = 'source-list-container';
-				listContainer.id = `${id}List`;
-				
-				const addContainer = document.createElement('div');
-				addContainer.className = 'add-source-container';
-				
-				addContainer.innerHTML = `
-					<input type="text" id="new${id}Type" placeholder="Source type" list="popupSourceTypesList">
-					<button id="add${id}">Add</button>
-				`;
-				
-				container.parentNode.classList.add("isolate");
-				container.parentNode.insertBefore(listContainer, container.nextSibling);
-				container.parentNode.insertBefore(addContainer, listContainer.nextSibling);
-				setupLazySourceInput(document.getElementById(`new${id}Type`));
-			}
-		});
-		
-		sourceTypes.forEach(type => {
-			try {
-				document.getElementById(`${type}List`).addEventListener('click', (e) => {
-					if (e.target.classList.contains('remove-source')) {
-						removeSourceType(
-							e.target.dataset.sourceType,
-							type
-						);
-					}
-				});
-				document.getElementById(`add${type}`).addEventListener('click', () => {
-					const input = document.getElementById(`new${type}Type`);
-					const sourceType = input.value.trim();
-					if (sourceType) {
-						addSourceType(sourceType, type);
-						input.value = '';
-					}
-				});
-				updateSourceTypeList(type);
-			} catch(e) {
-				console.error(e);
-			}
-		});
-		
-	} catch(e){
-		console.error(e);
-	}
-	
-	// Setup source selection for bot reply inputs - simple approach without MutationObserver
-	try {
-		// Just setup any existing bot reply source inputs on page load
-		setTimeout(() => {
-			document.querySelectorAll('[id^="botReplyMessageSource"]').forEach(input => {
-				if (input.id) {
-					setupSourceSelection(input.id);
-				}
-			});
-		}, 200);
-		
-	} catch(e) {
-		console.error("Error setting up bot reply source selection:", e);
-	}
-	
-	// Initialize existing username lists
-/* 	userTypes.forEach(type => {
-	  try {
-		updateUsernameList(type);
-	  } catch(e) {
-		console.error(e);
-	  }
-	});
-	
-	// Initialize existing source type lists
-	sourceTypes.forEach(type => {
-		try {
-			updateSourceTypeList(type);
-		} catch(e) {
-			console.error(e);
-		}
-	}); */
-	
 	setupLazyFontDropdowns();
 	setTimeout(function(){
 		if (typeof PollManager !== 'undefined') {
@@ -14754,6 +15218,11 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 		if (explicitLabel) {
 			return explicitLabel;
 		}
+		// A platform search matches the picker row, whose only visible text is the Add button.
+		if (element.matches('.add-source-container, .add-username-container')) {
+			var picker = element.querySelector('select[data-lazy-source-select]');
+			if (picker) element = picker.labels[0] || document.getElementById(picker.getAttribute('aria-labelledby')) || element;
+		}
 		// Read the complete row: its first span may be an icon or an empty switch slider.
 		var parts = [];
 		var walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, null);
@@ -14816,6 +15285,7 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 		return keys.join('|');
 	}
 
+	var openGameSearch;
 	function revealPopupSearchResult(record) {
 		var target = record && record.element;
 		var wrapper = record && record.wrapper;
@@ -14823,6 +15293,7 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 			target.click();
 			return;
 		}
+		var gameQuery = target && target.matches('.link[data-panel-section="games"]') && popupSearchInput && popupSearchInput.value.trim();
 		closePopupSearch();
 		// Search covers all settings; leave the enabled-only view before revealing one.
 		setPopupEnabledFilter(false);
@@ -14842,6 +15313,7 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 			if (section.tagName === 'DETAILS') section.open = true;
 			section = section.parentElement;
 		}
+		if (gameQuery && openGameSearch) openGameSearch(gameQuery);
 		setPopupSearchMatch(target);
 		target.scrollIntoView({block: 'center'});
 		if (target.id === 'copyFlowActionsObs') target.focus();
@@ -15444,6 +15916,18 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 
 	document.addEventListener('keydown', function(e) {
 		if (document.getElementById('panelEditor').open) return;
+		if (e.key === 'Tab' && !e.defaultPrevented && document.documentElement.classList.contains('toolbar-popup')) {
+			// Let the browser move focus first. It can leave the new control under the sticky toolbar.
+			requestAnimationFrame(function() {
+				var control = document.activeElement;
+				if (!control || control === e.target || !control.closest('#popupTabPanel') || control.closest('dialog')) return;
+				// Measure the visible label or switch instead of its hidden checkbox.
+				if (control.classList.contains('collapsible-input')) control = control.nextElementSibling || control;
+				control = control.closest('.switch') || control;
+				var offset = control.getBoundingClientRect().top - document.getElementById('popupSearchToolbar').getBoundingClientRect().bottom;
+				if (offset < 0) restorePopupScrollTop(getPopupScrollTop() + offset - 6);
+			});
+		}
 		if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) {
 			e.preventDefault();
 			openPopupSearch();
@@ -15704,7 +16188,7 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 				const leaderboardLink = document.getElementById('leaderboardlink');
 				const leaderboardContainer = document.getElementById('leaderboard');
 				const fallbackUrl = chrome.runtime.getURL('leaderboard.html');
-				const baseHref = leaderboardLink?.getAttribute('href') || leaderboardContainer?.raw || fallbackUrl;
+				const baseHref = leaderboardContainer?.raw || leaderboardLink?.getAttribute('href') || fallbackUrl;
 				let resolvedUrl;
 
 				try {
@@ -16126,7 +16610,7 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 			<p class="spotify-callback-helper" style="margin:6px 0; color:#bbb; font-size:0.9em;">
 				If the authorization window doesn't close automatically, copy the entire URL you were redirected to (it contains <code>code=</code>) and paste it below.
 			</p>
-			<input type="text" id="spotifyCallbackInput" placeholder="Paste callback URL here" style="width: 100%; padding: 5px; margin: 5px 0;">
+			<input type="password" data-private-copy autocomplete="off" id="spotifyCallbackInput" placeholder="Paste callback URL here" style="width: 100%; padding: 5px; margin: 5px 0;">
 			<button id="spotifyCallbackSubmit" class="button">Complete Auth</button>
 			<div id="spotifyManualLinkContainer" style="display:none; margin-top:10px;">
 				<p style="color:#bbb; font-size:0.85em; margin-bottom:6px;">
@@ -16189,7 +16673,7 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 				}
 				try {
 					if (navigator.clipboard && navigator.clipboard.writeText) {
-						await navigator.clipboard.writeText(manualUrlField.value);
+						await navigator.clipboard.writeText(SSNLinkPrivacy.url(manualUrlField));
 					} else {
 						manualUrlField.select();
 						document.execCommand('copy');
@@ -16239,7 +16723,7 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 								manualLinkContainer.style.display = 'none';
 							}
 							if (manualLinkField) {
-								manualLinkField.value = '';
+								if (window.SSNLinkPrivacy) SSNLinkPrivacy.set(manualLinkField, '');
 							}
 						}
 
@@ -16281,12 +16765,12 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 							if (response?.manualAuthUrl && waitingForManual) {
 								manualLinkContainer.style.display = 'block';
 								if (manualLinkField) {
-									manualLinkField.value = response.manualAuthUrl;
+									SSNLinkPrivacy.set(manualLinkField, response.manualAuthUrl);
 								}
 							} else {
 								manualLinkContainer.style.display = 'none';
 								if (manualLinkField) {
-									manualLinkField.value = '';
+									if (window.SSNLinkPrivacy) SSNLinkPrivacy.set(manualLinkField, '');
 								}
 							}
 						}
@@ -16316,12 +16800,12 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 							if (response?.manualAuthUrl) {
 								manualLinkContainer.style.display = 'block';
 								if (manualLinkField) {
-									manualLinkField.value = response.manualAuthUrl;
+									SSNLinkPrivacy.set(manualLinkField, response.manualAuthUrl);
 								}
 							} else {
 								manualLinkContainer.style.display = 'none';
 								if (manualLinkField) {
-									manualLinkField.value = '';
+									if (window.SSNLinkPrivacy) SSNLinkPrivacy.set(manualLinkField, '');
 								}
 							}
 						}
@@ -16509,6 +16993,234 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 		});
 	}
 
+	// Keep the native selector as the source of the link and Game Options.
+	// Browsing only changes the preview until a row is chosen.
+	function setupGamePicker(select) {
+		const picker = document.getElementById('game-picker');
+		if (!picker || !window.SSNGamesCatalog) return;
+		const toggle = document.getElementById('game-search-toggle');
+		const filters = document.getElementById('game-filters');
+		const search = document.getElementById('game-search');
+		const category = document.getElementById('game-category');
+		const list = document.getElementById('game-results');
+		const empty = document.getElementById('game-empty');
+		const preview = document.getElementById('game-preview');
+		const shot = document.getElementById('game-shot');
+		const title = document.getElementById('game-title');
+		const description = document.getElementById('game-description');
+		const command = document.getElementById('game-command');
+		const demo = document.getElementById('game-demo');
+
+		const catalog = new Map(window.SSNGamesCatalog.map(game => [game.path, game]));
+		catalog.set('phraseguess', {
+			title: 'Phrase Guess', image: 'images/games/phraseguess.jpg',
+			description: 'Enter secret phrases in the host tool. Viewers guess in chat and the Dock shows the results.',
+			path: 'games/phraseguess.html', demo: true
+		});
+		select.querySelectorAll('optgroup').forEach(group => category.add(new Option(group.label, group.label)));
+		category.options[0].text += ' (' + (select.options.length - 1) + ')';
+		let matches = [];
+		let active;
+		let hoverTimer;
+		const entries = Array.from(select.options, option => {
+			const game = catalog.get(option.value);
+			const group = option.parentElement.label || '';
+			const row = document.createElement('li');
+			row.id = 'game-choice-' + option.index;
+			row.setAttribute('role', 'option');
+			const icon = document.createElement('span');
+			icon.className = 'popup-control-icon';
+			icon.setAttribute('aria-hidden', 'true');
+			icon.textContent = option.value ? option.text.split(' ')[0] : '↩';
+			const name = option.value ? option.text.slice(icon.textContent.length + 1) : 'General game settings';
+			row.append(icon, name);
+			if (group) row.setAttribute('aria-label', name + ', ' + group);
+			const words = [name, group, option.title];
+			if (game) words.push(game.id, game.category, game.description, game.command, ...(game.aliases || []));
+			const entry = { option, game, group, row, name: normalizePopupSearchText(name), terms: normalizePopupSearchText(words.join(' ')) };
+			// Ignore rows crossed on the way to the preview buttons.
+			row.addEventListener('mousemove', function() {
+				clearTimeout(hoverTimer);
+				if (active !== entry) hoverTimer = setTimeout(() => highlight(entry), 120);
+			});
+			row.addEventListener('mouseleave', () => clearTimeout(hoverTimer));
+			row.addEventListener('click', () => choose(entry));
+			return entry;
+		});
+
+		function showPreview(entry) {
+			const game = entry && entry.game;
+			preview.hidden = !game;
+			if (!game) return;
+			const image = 'docs/' + game.image;
+			if (shot.getAttribute('src') !== image) {
+				shot.parentElement.hidden = false;
+				shot.src = image;
+			}
+			shot.classList.toggle('walking-avatars', entry.option.parentElement.hasAttribute('data-avatars'));
+			title.textContent = game.title;
+			description.textContent = entry.option.title || game.description;
+			command.classList.toggle('chat-example', game.category !== 'Points');
+			command.textContent = game.category === 'Points' ? 'Run from Giveaway Options.' : game.command || '';
+			updateGameDemo(game);
+		}
+
+		function updateGameDemo(game) {
+			demo.hidden = !game.demo;
+			if (!game.demo) {
+				demo.removeAttribute('href');
+				return;
+			}
+			const params = new URLSearchParams();
+			if (game.options || game.id === 'grandprix') {
+				const section = document.getElementById(game.id + '-config');
+				section.querySelectorAll('[data-optionparam20]').forEach(function(field) {
+					if (field.value && field.validity.valid) params.set(field.dataset.gameParam || field.dataset.optionparam20, field.value);
+				});
+			}
+			const query = params.toString();
+			demo.href = game.path + '?demo' + (query ? '&' + query : '');
+			if (game.id === 'grandprix') document.getElementById('grandprix-preview').href = demo.href;
+		}
+		shot.onerror = () => { shot.parentElement.hidden = true; };
+
+		function highlight(entry, scroll) {
+			clearTimeout(hoverTimer);
+			if (active) active.row.classList.remove('is-highlighted');
+			active = entry;
+			showPreview(entry);
+			if (!entry) {
+				search.removeAttribute('aria-activedescendant');
+				list.removeAttribute('aria-activedescendant');
+				return;
+			}
+			const row = entry.row;
+			row.classList.add('is-highlighted');
+			search.setAttribute('aria-activedescendant', row.id);
+			list.setAttribute('aria-activedescendant', row.id);
+			// Scroll only the list. Scrolling the whole popup moves it under the toolbar.
+			if (scroll) {
+				const bottom = row.offsetTop + row.offsetHeight;
+				if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+				else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+			}
+		}
+
+		function filterGames() {
+			const words = getPopupSearchTerms(search.value);
+			const names = [];
+			const details = [];
+			entries.forEach(entry => {
+				if (!entry.option.value && !select.value) return;
+				if (category.value && entry.group !== category.value) return;
+				if (popupSearchTextMatches(entry.name, words)) names.push(entry);
+				else if (popupSearchTextMatches(entry.terms, words)) details.push(entry);
+			});
+			matches = names.concat(details);
+			list.textContent = '';
+			let group = '';
+			matches.forEach(entry => {
+				if (!words.length && !category.value && group !== entry.group) {
+					group = entry.group;
+					const heading = document.createElement('li');
+					heading.setAttribute('aria-hidden', 'true');
+					heading.textContent = group;
+					list.appendChild(heading);
+				}
+				entry.row.setAttribute('aria-selected', String(entry.option.selected));
+				list.appendChild(entry.row);
+			});
+			empty.hidden = !!matches.length;
+			list.hidden = !matches.length;
+			search.setAttribute('aria-expanded', String(!!matches.length));
+			list.scrollTop = 0;
+			const selected = !words.length && matches.find(entry => entry.option.selected);
+			highlight(selected || matches[0], true);
+		}
+
+		function browse(open, query) {
+			toggle.setAttribute('aria-expanded', String(open));
+			picker.classList.toggle('browsing', open);
+			filters.hidden = list.hidden = !open;
+			search.value = query || '';
+			category.value = '';
+			if (open) {
+				filterGames();
+			} else {
+				empty.hidden = true;
+				highlight(null);
+				showPreview(entries[select.selectedIndex]);
+			}
+		}
+
+		function choose(entry) {
+			select.value = entry.option.value;
+			select.dispatchEvent(new Event('change'));
+			select.focus();
+		}
+
+		toggle.addEventListener('click', function() {
+			browse(filters.hidden);
+			if (!filters.hidden) search.focus();
+		});
+		document.addEventListener('click', function(event) {
+			if (!filters.hidden && !picker.contains(event.target)) browse(false);
+		}, true);
+		document.getElementById('game-choose').addEventListener('click', () => choose(active));
+		search.addEventListener('input', filterGames);
+		category.addEventListener('change', filterGames);
+		picker.addEventListener('keydown', function(event) {
+			if (event.isComposing) return;
+			if (event.key === 'Escape' && !filters.hidden) {
+				event.preventDefault();
+				browse(false);
+				toggle.focus();
+			} else if ((event.target === search || event.target === list) && active) {
+				if (event.key === 'Enter') {
+					event.preventDefault();
+					choose(active);
+				} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+					event.preventDefault();
+					const next = matches[matches.indexOf(active) + (event.key === 'ArrowDown' ? 1 : -1)];
+					if (next) highlight(next, true);
+				}
+			}
+		});
+		document.getElementById('games-options-wrapper').addEventListener('input', function(event) {
+			if (event.target.dataset.gameParam || event.target.closest('#grandprix-config')) {
+				const game = catalog.get(select.value);
+				if (game) updateGameDemo(game);
+			}
+		});
+		// A rejected edit leaves the last valid link intact. Don't copy or launch it as the new one.
+		picker.closest('.link').addEventListener('click', function(event) {
+			if (!event.target.closest('[data-copy], #gameslink, #game-demo')) return;
+			const game = catalog.get(select.value);
+			if (!game || !game.options) return;
+			if (event.target.closest('#game-demo') && active && active.game !== game) return;
+			const invalid = document.getElementById(game.id + '-config').querySelector('[data-game-param]:invalid');
+			if (!invalid) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const toggle = document.getElementById('wrapper-games-general-options');
+			if (!toggle.checked) toggle.click();
+			invalid.reportValidity();
+		}, true);
+		select.addEventListener('change', () => browse(false));
+		select.addEventListener('focus', () => {
+			if (!filters.hidden) browse(false);
+		});
+		toggle.hidden = false;
+		browse(false);
+		return function(query) {
+			const words = getPopupSearchTerms(query);
+			if (entries.some(entry => entry.game && popupSearchTextMatches(entry.terms, words))) {
+				browse(true, query);
+				search.focus({ preventScroll: true });
+			}
+		};
+	}
+
 	// Games preset selector handler
 	const gamesSelector = document.getElementById('games-preset-select');
 	if (gamesSelector) {
@@ -16517,15 +17229,50 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 			window.SSNStreamPacks.addOptions(packSelect);
 			packSelect.onchange = function () { gamesSelector.dispatchEvent(new Event('change')); };
 		}
-		const raceConfig = document.getElementById('grandprix-config');
-		function updateRacePreview() {
-			const preview = new URL('games/grandprix.html?demo', location.href);
-			raceConfig.querySelectorAll('[data-optionparam20]').forEach(function(field) {
-				if (field.value && field.checkValidity()) preview.searchParams.set(field.dataset.optionparam20, field.value);
-			});
-			document.getElementById('grandprix-preview').href = preview.href;
+		const palsConfig = document.getElementById('pixelpals-config');
+		const crowdConfig = document.getElementById('walking-crowd-config');
+		const palsTheme = document.getElementById('pixelpals-theme');
+		function usesConsolePals() {
+			return palsTheme.value === 'nes' || palsTheme.value === 'n64' || palsTheme.value === 'crossover';
 		}
-		if (raceConfig) raceConfig.addEventListener('input', updateRacePreview);
+		function activePalsField(field) {
+			if (field.closest('#pixelpals-crossover-options')) return palsTheme.value === 'crossover';
+			if (field.id === 'pixelpals-sprites') return !usesConsolePals();
+			return usesConsolePals() || !field.closest('#pixelpals-console-options');
+		}
+		function updatePalsPreview() {
+			const preview = new URL('games/pixelpals.html?demo', location.href);
+			[palsConfig, crowdConfig].forEach(function(group) {
+				group.querySelectorAll('[data-optionparam20], [data-textparam20]').forEach(function(field) {
+					if (!activePalsField(field)) return;
+					if (field.value && field.checkValidity()) preview.searchParams.set(field.dataset.optionparam20 || field.dataset.textparam20, field.value);
+				});
+			});
+			if (document.getElementById('pixelpals-noauto').checked) preview.searchParams.set('noauto','');
+			document.getElementById('pixelpals-preview').href = preview.href;
+			const picker = document.getElementById('pixelpals-picker');
+			const link = new URL(picker.href);
+			const theme = preview.searchParams.get('theme');
+			const consoleTheme = usesConsolePals();
+			document.getElementById('pixelpals-console-options').hidden = !consoleTheme;
+			document.getElementById('pixelpals-crossover-options').hidden = theme !== 'crossover';
+			document.getElementById('pixelpals-sprites').parentElement.hidden = consoleTheme;
+			link.search = '';
+			if (theme) link.searchParams.set('theme', theme);
+			const pack = consoleTheme ? 'palpack' : 'sprites';
+			if (preview.searchParams.has(pack)) link.searchParams.set(pack, preview.searchParams.get(pack));
+			if (theme === 'crossover' && preview.searchParams.has('palfavorites')) link.searchParams.set('palfavorites',preview.searchParams.get('palfavorites'));
+			picker.href = link.href;
+		}
+		if (palsConfig && crowdConfig) {
+			palsConfig.addEventListener('input', updatePalsPreview);
+			palsConfig.addEventListener('change', function(event) {
+				if (event.target === palsTheme && gamesSelector.value === 'games/pixelpals.html') gamesSelector.dispatchEvent(new Event('change'));
+				else updatePalsPreview();
+			});
+			crowdConfig.addEventListener('input', updatePalsPreview);
+		}
+		openGameSearch = setupGamePicker(gamesSelector);
 		gamesSelector.addEventListener('change', function() {
 			const overlayDiv = document.getElementById('games');
 			const overlayLink = document.getElementById('gameslink');
@@ -16548,6 +17295,8 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 			if (!this.value) configSection = document.getElementById('general-game-config');
 			else if (this.value === 'games.html') configSection = document.getElementById('game-config');
 			else if (gameType && ['chatcrowd', 'monstermob', 'bitbunch', 'petparade', 'pixelheroes', 'botsquad', 'moonwalkers'].includes(gameType[1])) configSection = document.getElementById('walking-crowd-config');
+			else if (gameType && ['vowelvault', 'linkword', 'mirrorflip', 'wiretrail', 'gemmath'].includes(gameType[1])) configSection = document.getElementById('break-puzzles-config');
+			else if (gameType && ['lanternlift', 'reefrush', 'skiweave', 'orbitdash'].includes(gameType[1])) configSection = document.getElementById('chat-races-config');
 			else if (gameType) configSection = document.getElementById(gameType[1] + '-config');
 			if (configSection) configSection.style.display = 'block';
 			gamesOptionsWrapper.style.display = configSection ? '' : 'none';
@@ -16581,9 +17330,10 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 					overlayDiv.raw = removeQueryParamWithValue(overlayDiv.raw, paramKey);
 					overlayDiv.raw = updateURL(paramValue, overlayDiv.raw);
 				});
-				container.querySelectorAll('input[data-optionparam20], select[data-optionparam20]').forEach(function(input) {
+				container.querySelectorAll('input[data-optionparam20], select[data-optionparam20], input[data-textparam20]').forEach(function(input) {
+					if (container === palsConfig && !activePalsField(input)) return;
 					if (!input.value || !input.checkValidity()) return;
-					const paramKey = input.dataset.optionparam20;
+					const paramKey = input.dataset.gameParam || input.dataset.optionparam20 || input.dataset.textparam20;
 					overlayDiv.raw = removeQueryParamWithValue(overlayDiv.raw, paramKey);
 					overlayDiv.raw = updateURL(paramKey + '=' + encodeURIComponent(input.value), overlayDiv.raw);
 				});
@@ -16594,12 +17344,20 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 			overlayDiv.raw = buildGeneratedUrl(gamePath, params);
 			if (packParam && packSelect.value) overlayDiv.raw = updateURL(packParam + '=' + encodeURIComponent(packSelect.value), overlayDiv.raw);
 			applyCheckedGameParams(battleSelected ? battleOptionsWrapper : configSection);
-			if (raceConfig && configSection === raceConfig) updateRacePreview();
+			if (palsConfig && configSection === palsConfig) {
+				crowdConfig.style.display = 'block';
+				applyCheckedGameParams(crowdConfig);
+				updatePalsPreview();
+			}
 			setGeneratedLink(overlayDiv, overlayDiv.raw);
 		});
 	}
 
 	// Overlay preset selector handler
+	document.getElementById("chat-preview-button").onclick = openChatPresetEditor;
+	document.getElementById("chat-customize").onclick = openChatPresetEditor;
+	document.getElementById("chat-gameplay").onclick = openChatOverGameplay;
+	syncChatOverlayTemplateConfig(getSelectedChatOverlayTemplatePath());
 	const spotlightPreview = document.getElementById('spotlight-preview');
 	if (spotlightPreview) spotlightPreview.addEventListener('click', openSpotlightChatPreview);
 	const spotlightReset = document.getElementById('spotlight-reset-ranking');
@@ -16616,11 +17374,36 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 				: getTranslation('spotlight-reset-unconfirmed', 'No confirmation. Open Spotlight Chat and try again.');
 		});
 	});
+	document.querySelectorAll("select[data-font-size-input]").forEach(function (select) {
+		const input = document.getElementById(select.dataset.fontSizeInput);
+		if (window.setupOverlaySizeMenu) setupOverlaySizeMenu(select, input, updateSettings);
+	});
+	document.getElementById("chat-font-family").onchange = function() {
+		const input = document.getElementById("chat-font-name");
+		const manual = document.getElementById("chat-font-custom").selected;
+		// Older profiles can have both the dropdown and a Spotlight font name saved.
+		if (!manual && input.value) {
+			input.value = "";
+			saveImportedLinkControl(input, "textparam30", "fontfamily", "");
+		}
+		updateSettings(this);
+		if (manual) {
+			if (input.value) updateSettings(input, false);
+			input.focus();
+		}
+	};
 	const overlaySelector = document.getElementById('overlay-preset-select');
 	if (overlaySelector) {
 		overlaySelector.addEventListener('change', function() {
 			applyChatOverlayTemplatePreset(this.value);
 		});
+		document.getElementById('popup-30-ultra').onchange = function () {
+			if (!this.checked && overlaySelector.value === 'themes/compact-classic.html?ultra') {
+				overlaySelector.value = 'themes/compact-classic.html';
+				overlaySelector.dispatchEvent(new Event('change', {bubbles: true}));
+			}
+			updateSettings(this);
+		};
 	}
 
 	var serverFallbackUndoState = null;
@@ -16989,19 +17772,6 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 	checkVersion();
 	checkImportantChanges();
 
-	let hideLinks = false;
-	document.querySelectorAll("input[data-setting='hideyourlinks']").forEach(x=>{
-		if (x.checked){
-			hideLinks = true;
-		}
-	});
-	
-	if (hideLinks){
-		document.body.classList.add("hidelinks");
-	} 
-	
-	
-	
 	document.body.classList.add('loaded');
 
     // Don't automatically initialize WebMidi - wait for user to enable it
@@ -17068,6 +17838,89 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 		}
 	});
 
+	const packButton = document.getElementById('multi-alert-packs');
+	if (packButton && window.SSNSoundLibrary && window.SSNAlertPacks) {
+		packButton.addEventListener('click', function () {
+			const input = document.getElementById('multi-alert-pack');
+			const status = document.getElementById('multi-alert-pack-status');
+			const audio = document.querySelector('[data-param25="beep"]');
+			const config = SSNAlertPacks.parse(input.value);
+			const overrides = {};
+			const fields = { follow: 'follow', subscription: 'sub', donation: 'dono', bits: 'bits', raid: 'raid' };
+			const params = new URL(document.getElementById('multialerts').raw, location.href).searchParams;
+			Object.keys(fields).forEach(function (role) {
+				const field = fields[role];
+				const skip = role === 'bits' ? 'disablebits' : 'disable' + field + 's';
+				if (params.has(skip)) overrides[role] = 'Skipped';
+				else if (params.get(field + 'style') && params.get(field + 'style') !== 'twitch') overrides[role] = 'Custom preset';
+				else if (params.get(field + 'sound') || params.get('custombeep')) overrides[role] = 'Custom sound';
+			});
+			const rules = Array.from(params.keys()).some(key => /^effect\d+(media|sound)$/.test(key));
+			if (rules) overrides.rules = true;
+			status.textContent = '';
+			window.SSNSoundLibrary.browseThemes({
+				pack: config ? input.value : '',
+				getVolume: multiAlertSoundVolume,
+				audio: audio.checked || (!config && !Object.keys(overrides).length),
+				still: params.has('staticart') || params.get('animation') === 'none',
+				overrides,
+				upload: function (done) {
+					openHostedMediaUploadForInput(document.createElement('input'), 'uploadAlertPackMedia', done);
+				},
+				openRewards: function (id) {
+					const target = document.getElementById('sticker-alert-packs');
+					const wrapper = target.closest('.wrapper');
+					revealPopupSearchResult({ element: target, wrapper: wrapper });
+					// Points is normally hidden in beginner mode. Reveal just this accordion.
+					wrapper.classList.add('popup-panel-selected');
+					const master = document.getElementById('sticker-enabled');
+					const focus = master.checked ? document.getElementById('sticker-pack-' + id) : master;
+					(focus ? focus.closest('.popup-toggle-row') : target).scrollIntoView({ block: 'center' });
+					(focus || target.querySelector('summary')).focus({ preventScroll: true });
+				},
+				setPack: function (pack, enabled, volume) {
+					input.value = pack;
+					input.dispatchEvent(new Event('change', { bubbles: true }));
+					if (pack && audio.checked !== enabled) {
+						audio.checked = enabled;
+						audio.dispatchEvent(new Event('change', { bubbles: true }));
+					}
+					if (pack && Math.round(multiAlertSoundVolume() * 100) !== volume) {
+						const slider = document.querySelector('[data-numbersetting25="beepvolume"]');
+						const toggle = document.querySelector('[data-param25="beepvolume"]');
+						slider.value = volume;
+						if (!toggle.checked) {
+							toggle.checked = true;
+							toggle.dispatchEvent(new Event('change', { bubbles: true }));
+						}
+						slider.dispatchEvent(new Event('change', { bubbles: true }));
+					}
+					status.textContent = 'Copy the updated link into OBS.';
+				}
+			}, packButton, status);
+		});
+	}
+
+	const themeButton = document.getElementById('multi-alert-sound-themes');
+	if (themeButton && window.SSNSoundLibrary) {
+		themeButton.addEventListener('click', () => {
+			const status = document.getElementById('multi-alert-theme-status');
+			status.textContent = '';
+			const inputs = {};
+			alertSoundUploads.forEach(({inputId, alertType}) => {
+				if (alertType) inputs[alertType] = document.getElementById(inputId);
+			});
+			window.SSNSoundLibrary.browseThemes({
+				assigned: Object.keys(inputs).filter(type => inputs[type].value),
+				getVolume: multiAlertSoundVolume,
+				setTheme: values => {
+					Object.keys(values).forEach(type => setMultiAlertSound(inputs[type], values[type]));
+					status.textContent = 'Sounds updated. Copy the updated Multi-Alerts link into OBS.';
+				}
+			}, themeButton, status);
+		});
+	}
+
 	const hostedMediaUploads = [
 		{ btnId: 'uploadDefaultAvatarBtn', inputId: 'default_avatar' },
 		{ btnId: 'uploadAiOverlayAvatarBtn', inputId: 'aiOverlayAvatar' },
@@ -17104,8 +17957,52 @@ document.addEventListener("DOMContentLoaded", async function(event) {
 	}
 });
 
-function getLocalTtsSample(provider, kokoroVoice, piperVoice, espeakVoice, googleVoice) {
-    const voice = provider === 'edge' ? kokoroVoice : provider === 'kokoro' ? kokoroVoice : provider === 'piper' ? piperVoice : provider === 'espeak' ? espeakVoice : '';
+function getLocalTtsSample(provider, selectedVoice, piperVoice, espeakVoice, googleVoice) {
+    if (['sano', 'paradee', 'kittenmini', 'kittenpico', 'kokoro', 'espeak', 'melo', 'piper', 'supertonic'].includes(provider)) {
+        const id = (provider === 'espeak' ? espeakVoice : provider === 'piper' ? piperVoice : selectedVoice) || '';
+        if (provider === 'piper' && window.SSNPiperVoices?.[id]?.[1]) return window.SSNPiperVoices[id][1];
+        const lang = provider === 'kokoro' ? { f: 'fr', h: 'hi', i: 'it' }[id[0]] : id.split(/[-_]/)[0];
+        if (provider === 'supertonic') {
+            if (lang === 'na' || lang === 'auto') return 'Hello everyone! Bienvenue sur le stream. こんにちは。';
+            if (lang === 'en') return 'Hello everyone! Thanks for joining the stream.';
+            if (lang === 'hr') return 'Pozdrav svima. Hvala što gledate. Što igramo danas?';
+            if (lang === 'lt') return 'Sveiki visi. Ačiū, kad žiūrite. Ką šiandien žaisime?';
+            const pack = Object.entries(window.SSNPiperVoices || {}).find(([key]) => key.startsWith(lang + '_'));
+            if (pack?.[1][1]) return pack[1][1];
+        }
+        const samples = {
+            ja: 'こんにちは。今日は何をしますか。',
+            ko: '안녕하세요. 오늘은 무엇을 할까요?',
+            zh: '大家好。今天我们玩什么游戏？',
+            ar: 'مَرْحَبًا بِكُمْ فِي الْبَثِّ الْمُبَاشِرِ.',
+            is: 'Góðan daginn. Takk fyrir að horfa á.',
+            de: 'Hallo, vielen Dank fürs Zuschauen. Was spielen wir heute?',
+            fr: 'Bonjour tout le monde, comment allez-vous ?',
+            hi: 'नमस्ते, आज हम कौन सा खेल खेलेंगे?',
+            it: 'Ciao, grazie per aver partecipato. A cosa giochiamo oggi?',
+            pt: 'Olá, obrigado por participar. O que vamos jogar hoje?',
+            ru: 'Привет, спасибо за участие. Во что играем сегодня?',
+            ca: 'Bon dia a tothom. Gràcies per participar. A què juguem avui?',
+            cs: 'Ahoj všichni. Děkuji za sledování. Co si dnes zahrajeme?',
+            da: 'Godmorgen alle sammen. Tak fordi du ser med. Hvad spiller vi i dag?',
+            fi: 'Hyvää huomenta kaikille. Kiitos kun tulit mukaan. Mitä tänään pelataan?',
+            el: 'Καλημέρα σε όλους. Σας ευχαριστώ που βλέπετε. Τι θα παίξουμε σήμερα;',
+            hu: 'Sziasztok! Köszönöm, hogy itt vagytok. Mit játszunk ma?',
+            id: 'Selamat pagi semua. Terima kasih sudah menonton. Hari ini kita main apa?',
+            no: 'Hei alle sammen. Takk for at dere ser på. Hva spiller vi i dag?',
+            ro: 'Bună ziua tuturor. Mulțumesc pentru participare. Ce jucăm astăzi?',
+            sv: 'Hej allihopa. Tack för att ni tittar. Vad spelar vi idag?',
+            nl: 'Hallo allemaal, bedankt voor het kijken. Wat spelen we vandaag?',
+            pl: 'Witam wszystkich. Dziękuję za oglądanie. W co dzisiaj gramy?',
+            ne: 'नमस्ते, आज हामी के खेल्दैछौं?',
+            sw: 'Habari, asante kwa kujiunga nasi.',
+            vi: 'Xin chào, cảm ơn bạn đã tham gia.',
+            tr: 'Herkese merhaba. Bugün ne oynuyoruz?'
+        };
+        if (samples[lang] && !(['piper', 'espeak'].includes(provider) && lang === 'pt')) return samples[lang];
+    }
+    const voice = ['sano', 'paradee', 'kittenmini', 'kittenpico', 'edge', 'kokoro', 'supertonic'].includes(provider) ? selectedVoice :
+        provider === 'piper' ? piperVoice : provider === 'espeak' ? espeakVoice : '';
     if (/^(e[fm]_|es(?:$|[_-]))/i.test(voice || '')) return 'Hola, gracias por participar. ¿Qué jugamos hoy?';
     if (/^(p[fm]_|pt(?:$|[_-]BR))/i.test(voice || '')) return 'Olá, obrigado por participar. O que vamos jogar hoje?';
     if (/^pt[_-]PT/.test(voice || '')) return 'Olá, obrigado por participares. O que vamos jogar hoje?';
@@ -17113,20 +18010,33 @@ function getLocalTtsSample(provider, kokoroVoice, piperVoice, espeakVoice, googl
     return 'The quick brown fox jumps over the lazy dog';
 }
 function setupLocalTtsLanguageFilters() {
-    document.querySelectorAll('select[id^="kokoroVoiceSelect"], select[id^="piperVoiceSelect"]').forEach(function(voices) {
+    document.querySelectorAll('select[id^="kokoroVoiceSelect"], select[id^="piperVoiceSelect"], select[id^="kittenpicoVoiceSelect"], select[id^="paradeeVoiceSelect"], select[id^="kittenminiVoiceSelect"], select[id^="sanoVoiceSelect"]').forEach(function(voices) {
         if (document.getElementById(voices.id + 'Language')) return;
         const filter = document.createElement('select');
         filter.id = voices.id + 'Language';
         filter.setAttribute('aria-label', 'Filter voices by language');
         filter.style.cssText = 'display:block;max-width:100%;margin:6px 0';
-        const choices = [['', 'All languages'], ['en', 'English'], ['es', 'Spanish'], ['pt', 'Portuguese']];
+        const languageOf = function(id) {
+            const codes = { a: 'en', b: 'en', e: 'es', p: 'pt', f: 'fr', i: 'it', h: 'hi' };
+            return /^[a-z][fm]_/.test(id) && voices.id.startsWith('kokoro') ? codes[id[0]] : id.slice(0, 2);
+        };
+        const names = { en: 'English', ar: 'Arabic', da: 'Danish', fi: 'Finnish', is: 'Icelandic', no: 'Norwegian', sv: 'Swedish', fr: 'French', de: 'German', hi: 'Hindi', it: 'Italian', pt: 'Portuguese', ru: 'Russian', es: 'Spanish',
+            cs: 'Czech', id: 'Indonesian', ko: 'Korean', zh: 'Mandarin Chinese', ne: 'Nepali', nl: 'Dutch',
+            ro: 'Romanian', sw: 'Swahili', tr: 'Turkish', vi: 'Vietnamese' };
+        if (voices.id.startsWith('piper')) {
+            for (const [id, [name]] of Object.entries(window.SSNPiperVoices || {})) names[languageOf(id)] = name;
+        }
+        const available = new Set(Array.from(voices.options, option => languageOf(option.value)));
+        const entries = Object.entries(names).filter(([id]) => available.has(id));
+        if (voices.id.startsWith('piper')) entries.sort((a, b) => a[1].localeCompare(b[1]));
+        const choices = [['', 'All languages'], ...entries];
         choices.forEach(function(choice) { filter.add(new Option(choice[1], choice[0])); });
         voices.parentNode.insertBefore(filter, voices);
         voices.addEventListener('change', function() { filter.dispatchEvent(new Event('change')); });
         filter.addEventListener('change', function() {
             Array.prototype.forEach.call(voices.options, function(option) {
                 const id = option.value;
-                const language = /^(a[fm]_|b[fm]_|en_)/.test(id) ? 'en' : /^(e[fm]_|es_)/.test(id) ? 'es' : /^(p[fm]_|pt_)/.test(id) ? 'pt' : '';
+                const language = languageOf(id);
                 // Preserve the saved voice even if it is outside the current filter.
                 option.hidden = !!filter.value && language !== filter.value && !option.selected;
             });
@@ -17148,7 +18058,7 @@ function openSpotlightChatPreview() {
         "hidefollows", "hideraids", "showdeleted", "stripreplyto", "hidebots", "hidecommands", "showonlydonos",
         "noicon", "nobadges", "limit", "showtime", "font", "jumbo", "spotlightspeech", "voice", "volume", "ttsquick",
         "onlytype", "hidetype", "namecolor", "lang", "ln", "spotlightlang", "currency", "platformlikes", "nodeltas",
-        "giftburst", "viewermilestone", "hypehighlights", "fontfamily", "scale", "anchor", "avatar", "chroma", "cssb64",
+        "giftburst", "viewermilestone", "hypehighlights", "fontfamily", "scale", "anchor", "avatar", "chroma", "chatpagebg", "cssb64",
         "ttsprovider", "rate", "pitch", "pipervoice", "piperspeed", "espeakvoice", "espeakspeed", "espeakpitch"];
     options.forEach(function (key) {
         if (live.searchParams.has(key)) preview.searchParams.set(key, live.searchParams.get(key));
@@ -17188,6 +18098,10 @@ function attachEventBoardControls() {
         button.addEventListener('click', function () {
             var surface = button.dataset.boardPreset, n = surface === 'alerts' ? 25 : 17;
             var values = surface === 'alerts' ? { stack: true, keep: true, limit: '3', compact: true, transparent: true, hidemedia: true, hideprogress: true, layout: '', order: '' } : { audience: true, maxevents: '3', style: 'compact', layout: '', order: '', eventduration: '', operator: false };
+            if (button.dataset.timed) {
+                var seconds = Number(button.dataset.timed);
+                values = surface === 'alerts' ? { stack: true, keep: false, showtime: String(seconds * 1000) } : { eventduration: String(seconds) };
+            }
             beginPopupLinkRefreshBatch();
             Object.keys(values).forEach(function (param) {
                 document.querySelectorAll('[data-param' + n + '="' + param + '"], [data-optionparam' + n + '="' + param + '"], [data-numbersetting' + n + '="' + param + '"]').forEach(function (input) {
