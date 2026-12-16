@@ -210,9 +210,13 @@
 		const data = (kind === "gift") ? parseGiftRow(row) : parseMessageRow(row);
 		if (!data){
 			// Row has no text yet. Live rows stay unmarked for a later pass;
-			// rows seeded from the log are history, so mark them done and
-			// never send them when their text fills in later.
-			if (seedOnly){ row.dataset.ssnDone = "1"; }
+			// rows seeded from the log are history, so mark them done, and
+			// reserve their shared ID so a later complete API copy cannot
+			// send them either.
+			if (seedOnly){
+				row.dataset.ssnDone = "1";
+				markSeen(uuid);
+			}
 			return;
 		}
 
