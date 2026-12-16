@@ -75,7 +75,9 @@
 	// Message keys in rendered order, from the previous render pass.
 	let prevKeys = [];
 	// While true, the next non-empty render is history: remember it,
-	// do not send it. Set on attach, and when the log goes empty.
+	// do not send it. Set when rows already exist at attach, and when a
+	// non-empty log goes empty. An empty log at attach starts with no
+	// history to seed.
 	let seedNext = true;
 	let renderTimer = null;
 
@@ -240,13 +242,24 @@
 		const rows = collectRows();
 		const cur = rows.map(function(r){ return r.key; });
 		if (!cur.length){
+			// A log that had rows and is now empty was cleared: the next
+			// full render is history. An empty log at attach has no
+			// history to seed, so its first live message is sent.
+			if (prevKeys.length){ seedNext = true; }
 			prevKeys = [];
-			seedNext = true;
 			return;
 		}
-		if (seedNext || !prevKeys.length){
+		if (seedNext){
 			prevKeys = cur;
 			seedNext = false;
+			return;
+		}
+		if (!prevKeys.length){
+			// Attached to an empty log: everything now rendered is live.
+			if (isExtensionOn){
+				rows.forEach(function(r){ pushMessage(r.data); });
+			}
+			prevKeys = cur;
 			return;
 		}
 		const anchor = findAnchor(prevKeys, cur);
@@ -355,6 +368,8 @@
 		prevKeys = [];
 		seedNext = true;
 		try { processRender(); } catch(e){}
+		// An empty log at attach has no history to seed.
+		if (!prevKeys.length){ seedNext = false; }
 	}
 
 	setInterval(function(){
