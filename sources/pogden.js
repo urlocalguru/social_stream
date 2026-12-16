@@ -94,6 +94,7 @@
 	let historyMode = true;
 	let historyStart = Date.now();
 	let lastAddTime = Date.now();
+	let clearPending = false; // log cleared while capture was off; settle history after resume
 	// Deliberately NO content-based dedupe set. A new DOM row is a
 	// new message even if username, badges, and text repeat exactly
 	// (Woupi v1.3 lesson). The only dedupe is the per-row
@@ -307,13 +308,28 @@
 		return false;
 	}
 
+	// A log clear seen while capture was off stays pending until capture
+	// resumes; then the history window restarts so fresh history rows are
+	// seeded, not sent.
+	function resumeHistoryIfPending(){
+		if (isExtensionOn && clearPending){
+			clearPending = false;
+			historyMode = true;
+			historyStart = Date.now();
+			lastAddTime = Date.now();
+		}
+	}
+
 	chrome.runtime.onMessage.addListener(function(request, sender, sendResponse){
 		try {
 			if (request === "getSource") { sendResponse(CONFIG.SOURCE_TYPE); return; }
 			if (request === "focusChat") { sendResponse(focusChatInput()); return; }
 			if (request && typeof request === "object" && ("settings" in request || "state" in request)){
 				if ("settings" in request){ settings = request.settings || {}; }
-				if ("state" in request){ isExtensionOn = !!request.state; }
+				if ("state" in request){
+					isExtensionOn = !!request.state;
+					resumeHistoryIfPending();
+				}
 				sendResponse(true);
 				return;
 			}
@@ -325,7 +341,7 @@
 		if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.lastError) { return; }
 		response = response || {};
 		if (response.settings) { settings = response.settings; }
-		if ("state" in response) { isExtensionOn = !!response.state; }
+		if ("state" in response) { isExtensionOn = !!response.state; resumeHistoryIfPending(); }
 	});
 
 	//////////////////////////////
@@ -356,6 +372,7 @@
 					historyMode = true;
 					historyStart = Date.now();
 					lastAddTime = Date.now();
+					if (!isExtensionOn){ clearPending = true; }
 				}
 			} catch(e){}
 			if (!isExtensionOn){ return; }
@@ -390,6 +407,9 @@
 	setInterval(function(){
 		try {
 			if (!chatObserverTarget || !chatObserverTarget.isConnected){ attachObserver(); }
+			// Do not settle history while capture is off; rows that render
+			// when capture resumes must still be seeded.
+			if (!isExtensionOn){ return; }
 			if (historyMode && (Date.now() - lastAddTime >= 3000 ||
 				Date.now() - historyStart >= 20000)){
 				historyMode = false;
