@@ -158,6 +158,7 @@ Find the name shown in [Supported sites](../../supported-sites.html). The setup 
 | Whop | standard | [whop.js](../../../sources/whop.js) |  |
 | Wix Live | standard | [wix.js](../../../sources/wix.js) |  |
 | WorldsWave | popout | [worldswave.js](../../../sources/worldswave.js) |  |
+| Woupi | standard | [woupi.js](../../../sources/woupi.js) |  |
 | X Live (Twitter) | popout | [x.js](../../../sources/x.js), [x-studio.js](../../../sources/x-studio.js), [websocket/x.html](../../../sources/websocket/x.html) |  |
 | X Static Posts | manual | [static/x.js](../../../sources/static/x.js) |  |
 | XP Sync | standard | [xpsync.js](../../../sources/xpsync.js) |  |

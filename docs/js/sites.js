@@ -1633,6 +1633,18 @@ document.addEventListener('DOMContentLoaded', function() {
 			`
 		},
 		{
+			name: 'Woupi',
+			icon: 'woupi.png',
+			description: 'Live streaming platform.',
+			type: 'standard',
+			instructions: `
+				<ul>
+					<li>URL: https://woupi.buzz/streamer-dashboard or a channel page</li>
+					<li>No popout needed</li>
+				</ul>
+			`
+		},
+		{
 			name: 'RokFin',
 			icon: 'rokfin.png',
 			description: 'Creator-focused content platform.',
