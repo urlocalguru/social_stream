@@ -340,8 +340,7 @@
 		},
 		{
 			"js": ["./sources/novakore.js"],
-			"matches": ["https://app.novakore.xyz/popout/*/chat*", "https://app.novakore.xyz/overlay/*/chat*"],
-			"run_at": "document_start"
+			"matches": ["https://app.novakore.xyz/popout/*/chat*", "https://app.novakore.xyz/overlay/*/chat*"]
 		},
 		{
 			"js": ["./sources/retake.js"],
