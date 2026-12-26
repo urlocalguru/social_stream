@@ -1,13 +1,13 @@
 # combine-sources test helper
 
-`combine-sources.cjs` builds one local branch, `local/all-six`, from:
+`combine-sources.cjs` builds one local branch, `local/active`, from:
 
 - the latest `beta` branch of Steve's repository (`steveseguin/social_stream`), and
-- the `source/<platform>` branches on `origin` (your fork).
+- the active `source/<platform>` branches on `origin` (your fork): `novakore` and `woupi` by default.
 
-It combines conflicting `manifest.json` entries so all platforms load together.
-It skips docs conflicts on the test branch. It does not push anything and does
-not touch `main` or `beta`.
+The earlier sources (Tango, Zylfr, Xive, S.V.E.R and Pogden) are already in Steve's `beta`, so the script gets them from the base. If a platform branch is gone from `origin` and its script is already in `beta`, the script skips it with a message.
+
+It combines conflicting `manifest.json` entries, `settings/sites.json` keys and `shared/config/source-icons.js` platform names so all active platforms load together. It keeps the base version of conflicting docs files on the test branch. It does not push anything and does not touch `main` or `beta`.
 
 ## Run
 
@@ -26,7 +26,7 @@ node combine-sources.cjs
 You can choose platforms after the path:
 
 ```
-node combine-sources.cjs C:\social_stream_beta tango zylfr
+node combine-sources.cjs C:\social_stream_beta novakore
 ```
 
-After it finishes, reload the unpacked extension from the repo folder.
+After it finishes, point the SSApp local source override, or the unpacked extension, at the repo folder.
