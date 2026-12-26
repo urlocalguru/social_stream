@@ -1701,6 +1701,18 @@ document.addEventListener('DOMContentLoaded', function() {
 			`
 		},
 		{
+			name: 'NovaKore',
+			icon: 'novakore.png',
+			description: 'Gaming social network with live chat.',
+			type: 'popout',
+			instructions: `
+				<ul>
+					<li>https://app.novakore.xyz/popout/CREATOR_ID/chat</li>
+					<li>Use the chat popout</li>
+				</ul>
+			`
+		},
+		{
 			name: 'RokFin',
 			icon: 'rokfin.png',
 			description: 'Creator-focused content platform.',

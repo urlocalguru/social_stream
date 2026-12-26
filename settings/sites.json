@@ -74,6 +74,7 @@
   "nimo": {"name": "Nimo.TV", "kind": "username", "example": "https://www.nimo.tv/popout/chat/USERNAME"},
   "nonolive": {"name": "NonOLive", "kind": "stream", "example": "https://www.nonolive.com/..."},
   "nostr": {"name": "Nostr", "group": "messages", "kind": "connection", "hint": "Choose Connect WebSocket on the source row. Enter the streamer's public key (npub) or stream address (naddr or nevent)."},
+  "novakore": {"name": "NovaKore", "kind": "popout", "example": "https://app.novakore.xyz/popout/CREATOR_ID/chat", "hint": "Use the chat popout and copy its address."},
   "odysee": {"name": "Odysee", "kind": "popout", "example": "https://odysee.com/$/popout/..."},
   "on24": {"name": "On24", "group": "meetings", "kind": "event", "example": "https://event.on24.com/view/..."},
   "onlinechurch": {"name": "Online Church", "kind": "event", "example": "https://CHURCH.online.church/", "hint": "Copy your church's address with the service chat open."},

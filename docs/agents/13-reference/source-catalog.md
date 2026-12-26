@@ -85,6 +85,7 @@ Find the name shown in [Supported sites](../../supported-sites.html). The setup 
 | NicoVideo | standard | [nicovideo.js](../../../sources/nicovideo.js) |  |
 | Nimo.TV | popout | [nimo.js](../../../sources/nimo.js) |  |
 | NonOLive | standard | [nonolive.js](../../../sources/nonolive.js) |  |
+| NovaKore | popout | [novakore.js](../../../sources/novakore.js) |  |
 | Odysee | popout | [odysee.js](../../../sources/odysee.js) |  |
 | On24 | standard | [on24.js](../../../sources/on24.js) |  |
 | Online Church | standard | [onlinechurch.js](../../../sources/onlinechurch.js) |  |
@@ -260,6 +261,7 @@ The host column lists hosts from extension registrations in [manifest.json](../.
 | [sources/nicovideo.js](../../../sources/nicovideo.js) | `live.nicovideo.jp` | `textonlymode` |
 | [sources/nimo.js](../../../sources/nimo.js) | `dashboard.nimo.tv`, `www.nimo.tv` | `textonlymode` |
 | [sources/nonolive.js](../../../sources/nonolive.js) | `www.nonolive.com` | `textonlymode` |
+| [sources/novakore.js](../../../sources/novakore.js) | `app.novakore.xyz` | `textonlymode` |
 | [sources/odysee.js](../../../sources/odysee.js) | `odysee.com` | `textonlymode` |
 | [sources/on24.js](../../../sources/on24.js) | `*.on24.com` | `textonlymode` |
 | [sources/onlinechurch.js](../../../sources/onlinechurch.js) | `*.online.church` | `hypemode`, `showviewercount`, `textonlymode` |

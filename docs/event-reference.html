@@ -127,6 +127,7 @@
                                     <li><a href="#xive">Xive</a></li>
                                     <li><a href="#sver">S.V.E.R</a></li>
                                     <li><a href="#pogden">Pogden</a></li>
+                                    <li><a href="#novakore">NovaKore</a></li>
                                     <li><a href="#razo">Razo</a></li>
                                     <li><a href="#chzzk">CHZZK</a></li>
                                     <li><a href="#rumble-dom">Rumble DOM</a></li>
@@ -2289,6 +2290,18 @@
                         <li>Open <code>https://www.pogden.com/en/popout/chat/CHANNEL</code>.</li>
                         <li>Chat uses <code>type: "pogden"</code>. The display name goes in <code>chatname</code> and the handle in <code>username</code>. Badges and first-chat flags appear in <code>chatbadges</code>. The first emote goes in <code>contentimg</code>.</li>
                         <li>Chat and deletion messages share the channel-scoped <code>meta.messageId</code>.</li>
+                    </ul>
+                </article>
+
+                <article class="platform-card" id="novakore">
+                    <h3>NovaKore - Chat Popout Capture</h3>
+                    <p class="source-note">Implementation: <code>sources/novakore.js</code></p>
+                    <ul class="requirements">
+                        <li>Open <code>https://app.novakore.xyz/popout/CREATOR_ID/chat</code> or the matching <code>/overlay/CREATOR_ID/chat</code> page. No sign-in is needed to read chat.</li>
+                        <li>Chat uses <code>type: "novakore"</code>. Messages already in the chat when capture starts are skipped. New messages come from NovaKore's public <code>live_chat_snapshot</code> feed and <code>creator-chat:CREATOR_ID</code> realtime channel, with a 60-second fallback poll.</li>
+                        <li>The username goes in <code>chatname</code>, the avatar in <code>chatimg</code>, and Host or Mod roles appear in <code>chatbadges</code>. Attached images and stickers use <code>contentimg</code>. Unlocked live stickers appear as emoji in <code>chatmessage</code>.</li>
+                        <li>Gift rows use <code>event: "gift"</code>, follow rows use <code>event: "new_follower"</code>, and donation rows use <code>event: "donation"</code> with any currency amount in <code>hasDonation</code>. System rows are skipped.</li>
+                        <li>Chat and event rows share the creator-scoped <code>meta.messageId</code> (<code>CREATOR_ID:MESSAGE_ID</code>) and keep the native message ID in <code>id</code>.</li>
                     </ul>
                 </article>
 
